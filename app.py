@@ -30,8 +30,10 @@ app = Flask(__name__)
 
 # Stato condiviso della scansione (protetto da lock).
 _lock = threading.Lock()
+_cancel_event: threading.Event | None = None
 STATE = {
     "running": False,
+    "cancelled": False,
     "progress": 0,
     "message": "In attesa.",
     "error": None,
@@ -63,10 +65,14 @@ def _save_results(payload):
 
 
 def _run(timeframes, weights, limit, markets):
-    _set(running=True, progress=0, message="Avvio ...", error=None,
+    global _cancel_event
+    _cancel_event = threading.Event()
+    ev = _cancel_event
+    _set(running=True, cancelled=False, progress=0, message="Avvio ...", error=None,
          started_at=datetime.now().isoformat(timespec="seconds"), finished_at=None)
     try:
-        df = scanner.run_scan(timeframes, weights, limit, progress_cb=_progress_cb, markets=markets)
+        df = scanner.run_scan(timeframes, weights, limit, progress_cb=_progress_cb,
+                              markets=markets, cancel_event=ev)
         # NaN -> None per JSON valido
         records = json.loads(df.to_json(orient="records"))
         payload = {
@@ -78,6 +84,8 @@ def _run(timeframes, weights, limit, markets):
         }
         _save_results(payload)
         _set(finished_at=datetime.now().isoformat(timespec="seconds"))
+    except scanner.ScanCancelled:
+        _set(cancelled=True, message="Analisi interrotta dall'utente.", progress=0)
     except Exception as e:
         _set(error=f"{type(e).__name__}: {e}")
     finally:
@@ -99,6 +107,17 @@ def api_progress():
 def api_results():
     data = _load_results()
     return jsonify(data or {"rows": [], "timeframes": [], "markets": [], "generated_at": None, "count": 0})
+
+
+@app.route("/api/stop", methods=["POST"])
+def api_stop():
+    global _cancel_event
+    with _lock:
+        if not STATE["running"]:
+            return jsonify({"ok": False, "error": "Nessuna analisi in corso."}), 400
+    if _cancel_event:
+        _cancel_event.set()
+    return jsonify({"ok": True})
 
 
 @app.route("/api/markets")

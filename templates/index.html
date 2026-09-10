@@ -37,16 +37,19 @@
     background: var(--panel-2); border: 1px solid var(--line); cursor: pointer; user-select: none; font-size: 13.5px;
   }
   .chip input { accent-color: var(--accent); margin: 0; }
+  .chip-all { border-color: var(--accent); border-style: dashed; margin-right: 4px; }
   select, .btn {
     background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
     border-radius: 10px; padding: 9px 12px; font-size: 14px;
   }
   .btn {
     background: var(--accent); border-color: transparent; color: #08101f; font-weight: 650; cursor: pointer;
-    padding: 11px 20px; transition: filter .15s ease, opacity .15s ease;
+    padding: 11px 20px; transition: filter .15s ease, opacity .15s ease, background .2s ease;
   }
   .btn:hover { filter: brightness(1.06); }
   .btn:disabled { opacity: .55; cursor: not-allowed; filter: none; }
+  .btn-stop { background: var(--danger); color: #fff; }
+  .btn-stale { background: var(--warn); color: #08101f; }
   .spacer { flex: 1 1 auto; }
 
   .progress-wrap { padding: 0 18px 18px; display: none; }
@@ -57,6 +60,12 @@
 
   .meta { display: flex; justify-content: space-between; align-items: baseline; margin: 26px 4px 12px; flex-wrap: wrap; gap: 8px; }
   .meta .ts { color: var(--muted); font-size: 13px; }
+  #searchBox {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 10px; padding: 9px 12px; font-size: 14px; min-width: 240px;
+  }
+  #searchBox::placeholder { color: var(--muted); }
+  #searchBox:focus { outline: none; border-color: var(--accent); }
   .err { color: var(--danger); font-size: 13.5px; margin: 8px 4px; }
 
   table { width: 100%; border-collapse: collapse; overflow: hidden; border-radius: 14px; }
@@ -65,6 +74,9 @@
     padding: 12px 14px; background: var(--panel-2); border-bottom: 1px solid var(--line); position: sticky; top: 0;
   }
   th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+  th.sortable:hover { color: var(--text); }
+  th .arrow { display: inline-block; width: 12px; margin-left: 4px; color: var(--accent); opacity: .9; }
   tbody td { padding: 11px 14px; border-bottom: 1px solid var(--line); }
   tbody tr:hover { background: #ffffff08; }
   tbody tr:last-child td { border-bottom: none; }
@@ -94,6 +106,7 @@
       <div class="field">
         <label>Mercati</label>
         <div class="tf-group" id="mkGroup">
+          <label class="chip chip-all"><input type="checkbox" id="mkAll"> <strong>Tutti</strong></label>
           <label class="chip"><input type="checkbox" value="sp500" checked> S&amp;P 500 (USA)</label>
           <label class="chip"><input type="checkbox" value="nasdaq100"> NASDAQ-100 (USA)</label>
           <label class="chip"><input type="checkbox" value="djia"> Dow Jones 30 (USA)</label>
@@ -108,6 +121,7 @@
       <div class="field">
         <label>Timeframe</label>
         <div class="tf-group" id="tfGroup">
+          <label class="chip chip-all"><input type="checkbox" id="tfAll"> <strong>Tutti</strong></label>
           <label class="chip"><input type="checkbox" value="1h" checked> 1 ora</label>
           <label class="chip"><input type="checkbox" value="1d" checked> 1 giorno</label>
           <label class="chip"><input type="checkbox" value="1wk"> 1 settimana</label>
@@ -124,7 +138,8 @@
         </select>
       </div>
       <div class="spacer"></div>
-      <button class="btn" id="runBtn">Riesegui analisi</button>
+      <button class="btn btn-stop" id="stopBtn" style="display:none">Interrompi</button>
+      <button class="btn" id="runBtn">Avvia analisi</button>
     </div>
 
     <div class="progress-wrap" id="progressWrap">
@@ -138,6 +153,7 @@
 
   <div class="meta">
     <div class="ts" id="genTs"></div>
+    <input type="search" id="searchBox" placeholder="Cerca ticker o nome…" autocomplete="off" />
   </div>
   <div class="err" id="errBox" style="display:none"></div>
 
@@ -145,19 +161,19 @@
     <table>
       <thead>
         <tr>
-          <th class="rank">#</th>
-          <th>Ticker</th>
-          <th>Nome</th>
-          <th id="thMercato">Mercato</th>
-          <th>Convenienza (0–100)</th>
-          <th class="num">Agg combinata</th>
-          <th class="num" id="th1h">1h</th>
-          <th class="num" id="th1d">1d</th>
-          <th class="num" id="th1wk">1wk</th>
-          <th class="num" id="th1mo">1mo</th>
+          <th class="rank sortable" data-key="Rank" data-type="num">#</th>
+          <th class="sortable" data-key="Ticker" data-type="str">Ticker</th>
+          <th class="sortable" data-key="Nome" data-type="str">Nome</th>
+          <th class="sortable" id="thMercato" data-key="Mercato" data-type="str">Mercato</th>
+          <th class="sortable" data-key="Convenienza" data-type="num">Convenienza (0–100)</th>
+          <th class="num sortable" data-key="AggLine_combined" data-type="num">Agg combinata</th>
+          <th class="num sortable" id="th1h" data-key="agg_1h" data-type="num">1h</th>
+          <th class="num sortable" id="th1d" data-key="agg_1d" data-type="num">1d</th>
+          <th class="num sortable" id="th1wk" data-key="agg_1wk" data-type="num">1wk</th>
+          <th class="num sortable" id="th1mo" data-key="agg_1mo" data-type="num">1mo</th>
         </tr>
       </thead>
-      <tbody id="rows"><tr><td class="empty" colspan="10">Nessun dato ancora. Premi "Riesegui analisi".</td></tr></tbody>
+      <tbody id="rows"><tr><td class="empty" colspan="10">Nessun dato ancora. Premi "Avvia analisi".</td></tr></tbody>
     </table>
   </div>
 
@@ -172,13 +188,85 @@
 const $ = (id) => document.getElementById(id);
 const TF_LABELS = { "1d": "1d", "1wk": "1wk", "1mo": "1mo", "1h": "1h" };
 let pollTimer = null;
+// Filtri dell'ultima analisi completata (per rilevare "stale")
+let committedTfs = [];
+let committedMks = [];
+// Dati correnti in tabella e stato di ordinamento colonne.
+// Default: per Agg combinata ascendente (dal più ipervenduto).
+let currentData = null;
+let sortState = { key: 'AggLine_combined', dir: 'asc' };
+
+function sortRows(rows, key, dir) {
+  const th = document.querySelector('th[data-key="' + key + '"]');
+  const type = th ? th.dataset.type : 'str';
+  const mult = dir === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const va = a[key], vb = b[key];
+    const na = (va === null || va === undefined || va === '');
+    const nb = (vb === null || vb === undefined || vb === '');
+    if (na && nb) return 0;
+    if (na) return 1;           // valori mancanti sempre in fondo
+    if (nb) return -1;
+    if (type === 'num') return (Number(va) - Number(vb)) * mult;
+    return String(va).localeCompare(String(vb), 'it', { sensitivity: 'base' }) * mult;
+  });
+}
+
+function updateSortIndicators() {
+  document.querySelectorAll('th.sortable').forEach(th => {
+    const old = th.querySelector('.arrow');
+    if (old) old.remove();
+    if (th.dataset.key === sortState.key) {
+      const s = document.createElement('span');
+      s.className = 'arrow';
+      s.textContent = sortState.dir === 'asc' ? '▲' : '▼';
+      th.appendChild(s);
+    }
+  });
+}
 
 function selectedTimeframes() {
-  return [...document.querySelectorAll('#tfGroup input:checked')].map(i => i.value);
+  return [...document.querySelectorAll('#tfGroup input[value]:checked')].map(i => i.value);
 }
 
 function selectedMarkets() {
-  return [...document.querySelectorAll('#mkGroup input:checked')].map(i => i.value);
+  return [...document.querySelectorAll('#mkGroup input[value]:checked')].map(i => i.value);
+}
+
+// Sincronizza la checkbox "Tutti" con lo stato dei singoli item del gruppo.
+function syncSelectAll(groupId, allId) {
+  const items = [...document.querySelectorAll('#' + groupId + ' input[value]')];
+  const checked = items.filter(i => i.checked).length;
+  const all = $(allId);
+  all.checked = checked === items.length && items.length > 0;
+  all.indeterminate = checked > 0 && checked < items.length;
+}
+
+// Applica "Tutti" -> seleziona/deseleziona ogni item del gruppo.
+function applySelectAll(groupId, allId) {
+  const on = $(allId).checked;
+  document.querySelectorAll('#' + groupId + ' input[value]').forEach(i => { i.checked = on; });
+}
+
+function arraysEqual(a, b) {
+  return a.length === b.length && [...a].sort().join() === [...b].sort().join();
+}
+
+function setFiltersDisabled(disabled) {
+  document.querySelectorAll('#tfGroup input, #mkGroup input').forEach(el => {
+    el.disabled = disabled;
+    el.closest('.chip').style.opacity = disabled ? '0.45' : '';
+    el.closest('.chip').style.pointerEvents = disabled ? 'none' : '';
+  });
+}
+
+function updateRunBtnState() {
+  if ($('runBtn').disabled) return; // in corso: non toccare
+  const tfsMatch = committedTfs.length === 0 || arraysEqual(selectedTimeframes(), committedTfs);
+  const mksMatch = committedMks.length === 0 || arraysEqual(selectedMarkets(), committedMks);
+  const stale = !(tfsMatch && mksMatch);
+  $('runBtn').classList.toggle('btn-stale', stale);
+  $('runBtn').textContent = stale ? 'Avvia analisi (filtri cambiati)' : 'Avvia analisi';
 }
 
 function fmt(v) { return (v === null || v === undefined || Number.isNaN(v)) ? "—" : Number(v).toFixed(2); }
@@ -188,8 +276,18 @@ function renderTable(data) {
   const tfs = data.timeframes || [];
   const mks = data.markets || [];
   const topN = parseInt($('topN').value, 10);
-  const shown = topN > 0 ? rows.slice(0, topN) : rows;
+  // Ricerca su Ticker o Nome (case-insensitive), applicata a tutte le righe.
+  const q = ($('searchBox').value || '').trim().toLowerCase();
+  let base = rows;
+  if (q) {
+    base = rows.filter(r =>
+      String(r.Ticker || '').toLowerCase().includes(q) ||
+      String(r.Nome || '').toLowerCase().includes(q));
+  }
+  let shown = topN > 0 ? base.slice(0, topN) : base.slice();
+  if (sortState.key) shown = sortRows(shown, sortState.key, sortState.dir);
   const multiMarket = mks.length > 1;
+  updateSortIndicators();
 
   // Colonne TF: mostra solo quelle usate nell'ultima analisi.
   for (const tf of ["1h","1d","1wk","1mo"]) {
@@ -208,7 +306,10 @@ function renderTable(data) {
 
   const tbody = $('rows');
   if (!shown.length) {
-    tbody.innerHTML = '<tr><td class="empty" colspan="10">Nessun dato ancora. Premi "Riesegui analisi".</td></tr>';
+    const msg = q
+      ? `Nessun risultato per "${esc(q)}".`
+      : 'Nessun dato ancora. Premi "Avvia analisi".';
+    tbody.innerHTML = `<tr><td class="empty" colspan="10">${msg}</td></tr>`;
     return;
   }
   tbody.innerHTML = shown.map(r => {
@@ -244,16 +345,28 @@ function esc(s) {
 
 async function loadResults() {
   const res = await fetch('/api/results');
-  renderTable(await res.json());
+  const data = await res.json();
+  committedTfs = data.timeframes || [];
+  committedMks = data.markets || [];
+  currentData = data;
+  renderTable(data);
+  updateRunBtnState();
 }
 
 function setProgress(p) {
-  $('progressWrap').classList.toggle('active', p.running || p.progress > 0 && p.progress < 100);
+  $('progressWrap').classList.toggle('active', p.running || (p.progress > 0 && p.progress < 100));
   $('progressBar').style.width = (p.progress || 0) + '%';
   $('progressPct').textContent = (p.progress || 0) + '%';
   $('progressMsg').textContent = p.message || '';
   $('errBox').style.display = p.error ? 'block' : 'none';
   $('errBox').textContent = p.error ? ('Errore: ' + p.error) : '';
+}
+
+function setRunning(running) {
+  $('runBtn').disabled = running;
+  $('runBtn').style.display = running ? 'none' : '';
+  $('stopBtn').style.display = running ? '' : 'none';
+  setFiltersDisabled(running);
 }
 
 async function poll() {
@@ -262,10 +375,12 @@ async function poll() {
   setProgress(p);
   if (!p.running) {
     clearInterval(pollTimer); pollTimer = null;
-    $('runBtn').disabled = false;
-    $('runBtn').textContent = 'Riesegui analisi';
-    if (!p.error) await loadResults();
+    setRunning(false);
+    if (!p.error && !p.cancelled) {
+      await loadResults();
+    }
     if (p.progress >= 100) setTimeout(() => $('progressWrap').classList.remove('active'), 1500);
+    updateRunBtnState();
   }
 }
 
@@ -274,22 +389,25 @@ async function run() {
   const mks = selectedMarkets();
   if (!tfs.length) { alert('Seleziona almeno un timeframe.'); return; }
   if (!mks.length) { alert('Seleziona almeno un mercato.'); return; }
-  $('runBtn').disabled = true;
-  $('runBtn').textContent = 'Analisi in corso…';
+  setRunning(true);
   setProgress({ running: true, progress: 0, message: 'Avvio…' });
   const res = await fetch('/api/run', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ timeframes: tfs, markets: mks })
   });
   if (res.status === 409) {
-    // gia' in corso: aggancia il polling
+    // già in corso: aggancia il polling
   } else if (!res.ok) {
     const j = await res.json().catch(() => ({}));
     setProgress({ running: false, error: j.error || 'Avvio fallito' });
-    $('runBtn').disabled = false; $('runBtn').textContent = 'Riesegui analisi';
+    setRunning(false);
     return;
   }
   if (!pollTimer) pollTimer = setInterval(poll, 1000);
+}
+
+async function stop() {
+  await fetch('/api/stop', { method: 'POST' });
 }
 
 // Carica mercati disponibili per le label nella metainfo.
@@ -306,13 +424,45 @@ let availableMarkets = {
 };
 
 $('runBtn').addEventListener('click', run);
+$('stopBtn').addEventListener('click', stop);
 $('topN').addEventListener('change', loadResults);
+$('searchBox').addEventListener('input', () => { if (currentData) renderTable(currentData); });
+
+// Ordinamento colonne: click sull'intestazione (toggle asc/desc).
+document.querySelectorAll('th.sortable').forEach(th => {
+  th.addEventListener('click', () => {
+    const key = th.dataset.key;
+    if (sortState.key === key) {
+      sortState.dir = sortState.dir === 'asc' ? 'desc' : 'asc';
+    } else {
+      sortState.key = key;
+      sortState.dir = 'asc';
+    }
+    if (currentData) renderTable(currentData);
+  });
+});
+
+// Checkbox "Tutti": applica a tutti gli item del gruppo.
+$('mkAll').addEventListener('change', () => { applySelectAll('mkGroup', 'mkAll'); updateRunBtnState(); });
+$('tfAll').addEventListener('change', () => { applySelectAll('tfGroup', 'tfAll'); updateRunBtnState(); });
+
+// Item singoli: aggiorna lo stato del "Tutti" e il badge stale.
+document.querySelectorAll('#tfGroup input[value]').forEach(el => {
+  el.addEventListener('change', () => { syncSelectAll('tfGroup', 'tfAll'); updateRunBtnState(); });
+});
+document.querySelectorAll('#mkGroup input[value]').forEach(el => {
+  el.addEventListener('change', () => { syncSelectAll('mkGroup', 'mkAll'); updateRunBtnState(); });
+});
+
+// Stato iniziale delle checkbox "Tutti".
+syncSelectAll('mkGroup', 'mkAll');
+syncSelectAll('tfGroup', 'tfAll');
 
 loadResults();
 fetch('/api/progress').then(r => r.json()).then(p => {
   setProgress(p);
   if (p.running) {
-    $('runBtn').disabled = true; $('runBtn').textContent = 'Analisi in corso…';
+    setRunning(true);
     if (!pollTimer) pollTimer = setInterval(poll, 1000);
   }
 });

@@ -39,6 +39,10 @@ import pandas as pd
 
 warnings.filterwarnings("ignore")
 
+
+class ScanCancelled(Exception):
+    """Lanciata quando l'utente interrompe l'analisi."""
+
 # ---------------------------------------------------------------------------
 # PARAMETRI (default identici agli input del Pine Script)
 # ---------------------------------------------------------------------------
@@ -292,6 +296,33 @@ def aggregated_line(df: pd.DataFrame, htf_rule: str | None) -> pd.Series | None:
 # ---------------------------------------------------------------------------
 # LISTA TITOLI PER MERCATO
 # ---------------------------------------------------------------------------
+# Suffissi di borsa noti (Yahoo Finance). Usati per normalizzare i ticker:
+# a volte le tabelle Wikipedia elencano un titolo con il suffisso di UN'ALTRA
+# borsa (es. ArcelorMittal come "MT.AS" nella pagina del CAC 40), quindi va
+# rimosso prima di aggiungere quello corretto.
+KNOWN_SUFFIXES = (".L", ".DE", ".PA", ".MC", ".AS", ".MI")
+
+
+def _normalize_ticker(raw: str, suffix: str, dot_to_dash: bool) -> str:
+    """Pulisce un ticker e applica il suffisso di borsa corretto.
+
+    Se la tabella indica gia' un simbolo con un suffisso di borsa noto (es.
+    ArcelorMittal come "MT.AS" nella pagina del CAC 40, perche' il suo simbolo
+    Yahoo primario e' quello di Amsterdam), lo si tiene invariato. Altrimenti si
+    convertono i punti di classe azionaria in trattini e si aggiunge il suffisso
+    del mercato (es. "BT.A" -> "BT-A.L")."""
+    s = raw.strip()
+    # Gia' un simbolo Yahoo completo con suffisso di borsa: non toccarlo.
+    for suf in KNOWN_SUFFIXES:
+        if s.endswith(suf):
+            return s
+    # Punti interni (classi azionarie) -> trattino per Yahoo Finance.
+    s = s.replace(".", "-")
+    if suffix and not s.endswith(suffix):
+        s += suffix
+    return s
+
+
 def _fetch_wiki_tickers(url: str, col_candidates: list[str],
                         suffix: str = "", dot_to_dash: bool = True,
                         name_candidates: list[str] | None = None) -> list[tuple[str, str]]:
@@ -322,13 +353,9 @@ def _fetch_wiki_tickers(url: str, col_candidates: list[str],
         ncol = tbl[tbl.columns[nidx]].astype(str).tolist() if nidx is not None else [""] * len(tcol)
         result = []
         for raw_t, raw_n in zip(tcol, ncol):
-            s = raw_t.strip()
-            if not s or s.lower() == "nan":
+            if not raw_t.strip() or raw_t.strip().lower() == "nan":
                 continue
-            if dot_to_dash:
-                s = s.replace(".", "-")
-            if suffix and not s.endswith(suffix):
-                s += suffix
+            s = _normalize_ticker(raw_t, suffix, dot_to_dash)
             name = raw_n.strip()
             if name.lower() == "nan":
                 name = ""
@@ -459,39 +486,125 @@ MARKETS: dict[str, dict] = {
 }
 
 
+# Token societari/generici da ignorare quando si confrontano i nomi delle
+# aziende per riconoscere lo stesso titolo quotato su borse diverse.
+_CORP_TOKENS = {
+    "nv", "sa", "plc", "inc", "incorporated", "corp", "corporation", "co",
+    "company", "ltd", "limited", "ag", "se", "spa", "srl", "group", "groupe",
+    "holding", "holdings", "the", "class", "a", "b", "c",
+}
+
+
+def _normalize_company_name(name: str) -> str:
+    """Nome canonico per confrontare la stessa azienda su borse diverse.
+
+    Es. "Ferrovial" e "Ferrovial N.V." -> "ferrovial". Ritorna "" se il nome
+    e' vuoto (in tal caso si ricade sulla deduplica per solo ticker)."""
+    import re
+    # Rimuove prima i punti senza spazi ("N.V." -> "NV") poi separa il resto.
+    n = re.sub(r"[^a-z0-9 ]", " ", name.lower().replace(".", ""))
+    tokens = [t for t in n.split() if t and t not in _CORP_TOKENS]
+    return " ".join(tokens)
+
+
 def get_tickers_for_markets(markets: list[str]) -> tuple[list[str], dict[str, str], dict[str, str]]:
-    """Ritorna (lista_ticker_deduplicata, ticker->market_key, ticker->nome_azienda)."""
-    seen: set[str] = set()
-    tickers: list[str] = []
-    ticker_market: dict[str, str] = {}
-    ticker_name: dict[str, str] = {}
+    """Ritorna (lista_ticker_deduplicata, ticker->market_key, ticker->nome_azienda).
+
+    Deduplica se il ticker e' identico OPPURE se il nome azienda e' equivalente:
+    - ticker uguale (es. AAPL in S&P 500 e NASDAQ-100) = stessa security;
+    - nome uguale con ticker diversi (es. Ferrovial FER.MC vs FER) = stessa
+      azienda quotata su borse diverse.
+    I due criteri vengono uniti (union-find) cosi' anche lo stesso ticker con
+    nomi leggermente diversi tra listini (es. "Honeywell" vs "Honeywell
+    International") finisce in un unico gruppo.
+
+    Fra le quotazioni di una stessa azienda si sceglie la BORSA DI ORIGINE: si
+    preferisce la quotazione locale (region != "US") rispetto a quella USA. A
+    parita' vince l'ordine di selezione dei mercati. Le etichette di tutte le
+    borse in cui l'azienda compare vengono accodate."""
+    parent: dict[str, str] = {}
+
+    def find(x: str) -> str:
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a: str, b: str) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[ra] = rb
+
+    # Passata 1: raccogli le quotazioni e collega ticker <-> nome.
+    listings: list[tuple[int, str, str, str]] = []
+    idx = 0
     for mkey in markets:
         if mkey not in MARKETS:
             warnings.warn(f"Mercato sconosciuto: {mkey}")
             continue
         try:
             mlist = MARKETS[mkey]["fn"]()
-            for t, name in mlist:
-                if t not in seen:
-                    seen.add(t)
-                    tickers.append(t)
-                    ticker_market[t] = mkey
-                    ticker_name[t] = name
         except Exception as exc:
             warnings.warn(f"Impossibile ottenere ticker per {mkey}: {exc}")
+            continue
+        for t, name in mlist:
+            tkey = "t:" + t
+            find(tkey)  # registra il nodo ticker
+            norm = _normalize_company_name(name)
+            if norm:
+                union(tkey, "n:" + norm)
+            listings.append((idx, t, name, mkey))
+            idx += 1
+
+    # Passata 2: raggruppa per componente connessa (root della union-find).
+    groups: dict[str, dict] = {}
+    for i, t, name, mkey in listings:
+        root = find("t:" + t)
+        g = groups.get(root)
+        if g is None:
+            g = groups[root] = {"order": i, "listings": []}
+        g["listings"].append((t, name, mkey))
+
+    # Passata 3: scegli la quotazione della borsa di origine per ogni azienda.
+    tickers: list[str] = []
+    ticker_market: dict[str, str] = {}
+    ticker_name: dict[str, str] = {}
+    for _, g in sorted(groups.items(), key=lambda kv: kv[1]["order"]):
+        gl = g["listings"]
+        # Preferisci le borse non-US (locali/origine), poi l'ordine di apparizione.
+        def home_rank(k):
+            _, _, mk = gl[k]
+            return (0 if MARKETS[mk]["region"] != "US" else 1, k)
+        canonical = min(range(len(gl)), key=home_rank)
+        ct, cname, _ = gl[canonical]
+        # Etichette dei mercati, deduplicate, in ordine di apparizione.
+        seen_mk: list[str] = []
+        for _, _, mk in gl:
+            if mk not in seen_mk:
+                seen_mk.append(mk)
+        tickers.append(ct)
+        ticker_name[ct] = cname
+        ticker_market[ct] = ", ".join(MARKETS[m]["label"] for m in seen_mk)
     return tickers, ticker_market, ticker_name
 
 
 # ---------------------------------------------------------------------------
 # SCAN (usato sia dalla CLI sia dalla web UI)
 # ---------------------------------------------------------------------------
-def run_scan(timeframes=None, weights=None, limit=0, progress_cb=None, markets=None):
+def run_scan(timeframes=None, weights=None, limit=0, progress_cb=None, markets=None,
+             cancel_event=None):
     """Esegue la scansione sui mercati selezionati e ritorna un DataFrame ordinato.
 
     progress_cb(percent:int, message:str) viene chiamato per aggiornare l'avanzamento 0-100.
     markets: lista di chiavi MARKETS (default ["sp500"])
+    cancel_event: threading.Event; se impostato, lancia ScanCancelled quando settato.
     """
     import yfinance as yf
+
+    def check_cancel():
+        if cancel_event and cancel_event.is_set():
+            raise ScanCancelled()
 
     tfs = list(timeframes) if timeframes else ["1d", "1wk", "1mo"]
     if weights is None:
@@ -512,27 +625,64 @@ def run_scan(timeframes=None, weights=None, limit=0, progress_cb=None, markets=N
 
     agg: dict[str, dict[str, float]] = {t: {} for t in tickers}
 
+    # Batch size: intraday intervals sono più fragili in download bulk.
+    BATCH_SIZE = {"1h": 50, "60m": 50}
+
     # 5% -> 97% suddiviso equamente tra i timeframe.
     span = (97 - 5) / max(len(tfs), 1)
     for i, tf in enumerate(tfs):
+        check_cancel()
         base = 5 + i * span
         period = PERIOD_FOR.get(tf, "3y")
         report(base, f"Download dati timeframe {tf} (period={period}) ...")
-        data = yf.download(tickers, period=period, interval=tf, group_by="ticker",
-                           auto_adjust=True, threads=True, progress=False)
-        htf_rule = HTF_RULE.get(tf)
 
-        compute_base = base + span * 0.35  # 35% dello slice per il download
+        batch_size = BATCH_SIZE.get(tf, len(tickers))
+        batches = [tickers[s:s + batch_size] for s in range(0, len(tickers), batch_size)]
+        raw_frames: dict[str, pd.DataFrame] = {}
+
+        for batch in batches:
+            check_cancel()
+            try:
+                data = yf.download(batch, period=period, interval=tf, group_by="ticker",
+                                   auto_adjust=True, threads=True, progress=False)
+            except Exception as exc:
+                warnings.warn(f"Download fallito per batch {tf}: {exc}")
+                continue
+
+            if data is None or data.empty:
+                warnings.warn(f"Download {tf} ha restituito DataFrame vuoto per batch {batch[:3]}...")
+                continue
+
+            for t in batch:
+                try:
+                    if isinstance(data.columns, pd.MultiIndex):
+                        # Gestisce sia (Price, Ticker) sia (Ticker, Price)
+                        lvl0 = data.columns.get_level_values(0).unique().tolist()
+                        lvl1 = data.columns.get_level_values(1).unique().tolist()
+                        if t in lvl1:
+                            # struttura (Price, Ticker): swap per ottenere (Ticker, Price)
+                            raw_frames[t] = data.xs(t, axis=1, level=1)
+                        elif t in lvl0:
+                            raw_frames[t] = data[t]
+                        # else: ticker non presente nel batch result
+                    else:
+                        # Un solo ticker restituito come DataFrame piatto
+                        if len(batch) == 1:
+                            raw_frames[batch[0]] = data
+                except Exception:
+                    pass
+
+        htf_rule = HTF_RULE.get(tf)
+        compute_base = base + span * 0.35
         compute_span = span * 0.65
         ok = 0
         for j, t in enumerate(tickers):
-            try:
-                df = data[t] if isinstance(data.columns, pd.MultiIndex) else data
-            except KeyError:
-                df = None
+            if j % 50 == 0:
+                check_cancel()
+            df = raw_frames.get(t)
             if df is not None:
                 df = df.dropna(how="all")
-                if not df.empty and "Close" in df:
+                if not df.empty and "Close" in df.columns:
                     series = aggregated_line(df, htf_rule)
                     if series is not None and not series.dropna().empty:
                         agg[t][tf] = float(series.dropna().iloc[-1])
@@ -553,7 +703,7 @@ def run_scan(timeframes=None, weights=None, limit=0, progress_cb=None, markets=N
         combined = num / den
         row = {"Ticker": t,
                "Nome": ticker_name.get(t, ""),
-               "Mercato": MARKETS.get(ticker_market.get(t, ""), {}).get("label", ""),
+               "Mercato": ticker_market.get(t, ""),
                "AggLine_combined": round(combined, 2),
                "Convenienza": round(100.0 - combined, 2),
                "TF_usati": ",".join(vals.keys())}
