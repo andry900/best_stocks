@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Stock Scanner — Titoli ipervenduti</title>
+<style>
+  :root {
+    --bg: #0f1420;
+    --panel: #171e2e;
+    --panel-2: #1d2739;
+    --line: #2a3550;
+    --text: #e6ebf5;
+    --muted: #9aa7c2;
+    --accent: #4f9dff;
+    --good: #35c28e;      /* piu' ipervenduto / conveniente */
+    --good-soft: #35c28e33;
+    --warn: #e0a34a;
+    --danger: #e5615e;
+    --shadow: 0 6px 24px rgba(0,0,0,.35);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 64px; }
+  header h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: .2px; }
+  header p.sub { color: var(--muted); margin: 0 0 20px; font-size: 13.5px; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+  .controls { padding: 18px; display: flex; flex-wrap: wrap; gap: 18px 26px; align-items: flex-end; }
+  .field label { display: block; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; margin-bottom: 8px; }
+  .tf-group { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 10px;
+    background: var(--panel-2); border: 1px solid var(--line); cursor: pointer; user-select: none; font-size: 13.5px;
+  }
+  .chip input { accent-color: var(--accent); margin: 0; }
+  select, .btn {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 10px; padding: 9px 12px; font-size: 14px;
+  }
+  .btn {
+    background: var(--accent); border-color: transparent; color: #08101f; font-weight: 650; cursor: pointer;
+    padding: 11px 20px; transition: filter .15s ease, opacity .15s ease;
+  }
+  .btn:hover { filter: brightness(1.06); }
+  .btn:disabled { opacity: .55; cursor: not-allowed; filter: none; }
+  .spacer { flex: 1 1 auto; }
+
+  .progress-wrap { padding: 0 18px 18px; display: none; }
+  .progress-wrap.active { display: block; }
+  .progress-head { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .bar { height: 12px; background: var(--panel-2); border-radius: 999px; overflow: hidden; border: 1px solid var(--line); }
+  .bar > span { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--good)); transition: width .3s ease; }
+
+  .meta { display: flex; justify-content: space-between; align-items: baseline; margin: 26px 4px 12px; flex-wrap: wrap; gap: 8px; }
+  .meta .ts { color: var(--muted); font-size: 13px; }
+  .err { color: var(--danger); font-size: 13.5px; margin: 8px 4px; }
+
+  table { width: 100%; border-collapse: collapse; overflow: hidden; border-radius: 14px; }
+  thead th {
+    text-align: left; font-size: 11.5px; letter-spacing: .6px; text-transform: uppercase; color: var(--muted);
+    padding: 12px 14px; background: var(--panel-2); border-bottom: 1px solid var(--line); position: sticky; top: 0;
+  }
+  th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tbody td { padding: 11px 14px; border-bottom: 1px solid var(--line); }
+  tbody tr:hover { background: #ffffff08; }
+  tbody tr:last-child td { border-bottom: none; }
+  .rank { color: var(--muted); width: 46px; }
+  .ticker { font-weight: 700; letter-spacing: .3px; }
+  .name { color: var(--text); }
+  .conv { display: flex; align-items: center; gap: 10px; min-width: 190px; }
+  .conv .track { flex: 1; height: 8px; background: var(--panel-2); border-radius: 999px; overflow: hidden; }
+  .conv .fill { height: 100%; background: var(--good); border-radius: 999px; }
+  .conv .val { width: 46px; text-align: right; font-variant-numeric: tabular-nums; color: var(--good); font-weight: 600; }
+  .agg { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tag { font-size: 11px; color: var(--muted); }
+  .empty { padding: 40px; text-align: center; color: var(--muted); }
+  .disclaimer { margin-top: 22px; font-size: 12px; color: var(--muted); line-height: 1.6; }
+  code { background: var(--panel-2); padding: 1px 6px; border-radius: 6px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Stock Scanner — Titoli più ipervenduti</h1>
+    <p class="sub">Classifica basata sulla <em>Aggregated Line</em> del "Professional Multi-Indicator Oscillator". Valore basso = ipervenduto → punteggio di convenienza alto. Condizione <strong>tecnica</strong>, non valutazione fondamentale. Non è un consiglio finanziario.</p>
+  </header>
+
+  <div class="card">
+    <div class="controls">
+      <div class="field">
+        <label>Mercati</label>
+        <div class="tf-group" id="mkGroup">
+          <label class="chip"><input type="checkbox" value="sp500" checked> S&amp;P 500 (USA)</label>
+          <label class="chip"><input type="checkbox" value="nasdaq100"> NASDAQ-100 (USA)</label>
+          <label class="chip"><input type="checkbox" value="djia"> Dow Jones 30 (USA)</label>
+          <label class="chip"><input type="checkbox" value="ftse_mib"> FTSE MIB (Italia)</label>
+          <label class="chip"><input type="checkbox" value="ftse100"> FTSE 100 (Regno Unito)</label>
+          <label class="chip"><input type="checkbox" value="dax40"> DAX 40 (Germania)</label>
+          <label class="chip"><input type="checkbox" value="cac40"> CAC 40 (Francia)</label>
+          <label class="chip"><input type="checkbox" value="ibex35"> IBEX 35 (Spagna)</label>
+          <label class="chip"><input type="checkbox" value="aex"> AEX (Paesi Bassi)</label>
+        </div>
+      </div>
+      <div class="field">
+        <label>Timeframe</label>
+        <div class="tf-group" id="tfGroup">
+          <label class="chip"><input type="checkbox" value="1h" checked> 1 ora</label>
+          <label class="chip"><input type="checkbox" value="1d" checked> 1 giorno</label>
+          <label class="chip"><input type="checkbox" value="1wk"> 1 settimana</label>
+          <label class="chip"><input type="checkbox" value="1mo"> 1 mese</label>
+        </div>
+      </div>
+      <div class="field">
+        <label for="topN">Mostra</label>
+        <select id="topN">
+          <option value="10" selected>Top 10</option>
+          <option value="20">Top 20</option>
+          <option value="50">Top 50</option>
+          <option value="0">Tutti</option>
+        </select>
+      </div>
+      <div class="spacer"></div>
+      <button class="btn" id="runBtn">Riesegui analisi</button>
+    </div>
+
+    <div class="progress-wrap" id="progressWrap">
+      <div class="progress-head">
+        <span id="progressMsg">…</span>
+        <span id="progressPct">0%</span>
+      </div>
+      <div class="bar"><span id="progressBar"></span></div>
+    </div>
+  </div>
+
+  <div class="meta">
+    <div class="ts" id="genTs"></div>
+  </div>
+  <div class="err" id="errBox" style="display:none"></div>
+
+  <div class="card">
+    <table>
+      <thead>
+        <tr>
+          <th class="rank">#</th>
+          <th>Ticker</th>
+          <th>Nome</th>
+          <th id="thMercato">Mercato</th>
+          <th>Convenienza (0–100)</th>
+          <th class="num">Agg combinata</th>
+          <th class="num" id="th1h">1h</th>
+          <th class="num" id="th1d">1d</th>
+          <th class="num" id="th1wk">1wk</th>
+          <th class="num" id="th1mo">1mo</th>
+        </tr>
+      </thead>
+      <tbody id="rows"><tr><td class="empty" colspan="10">Nessun dato ancora. Premi "Riesegui analisi".</td></tr></tbody>
+    </table>
+  </div>
+
+  <p class="disclaimer">
+    Metrica: <code>AggLine_combined</code> = media (pesi uguali) della Aggregated Line sui timeframe selezionati; più bassa = più ipervenduto.
+    <code>Convenienza</code> = 100 − AggLine. Dati da Yahoo Finance (<code>auto_adjust</code>), possono differire lievemente dal grafico TradingView.
+    Titoli con storico insufficiente su un timeframe usano solo i timeframe disponibili. Uso informativo/educativo.
+  </p>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const TF_LABELS = { "1d": "1d", "1wk": "1wk", "1mo": "1mo", "1h": "1h" };
+let pollTimer = null;
+
+function selectedTimeframes() {
+  return [...document.querySelectorAll('#tfGroup input:checked')].map(i => i.value);
+}
+
+function selectedMarkets() {
+  return [...document.querySelectorAll('#mkGroup input:checked')].map(i => i.value);
+}
+
+function fmt(v) { return (v === null || v === undefined || Number.isNaN(v)) ? "—" : Number(v).toFixed(2); }
+
+function renderTable(data) {
+  const rows = data.rows || [];
+  const tfs = data.timeframes || [];
+  const mks = data.markets || [];
+  const topN = parseInt($('topN').value, 10);
+  const shown = topN > 0 ? rows.slice(0, topN) : rows;
+  const multiMarket = mks.length > 1;
+
+  // Colonne TF: mostra solo quelle usate nell'ultima analisi.
+  for (const tf of ["1h","1d","1wk","1mo"]) {
+    const th = $('th' + tf);
+    if (th) th.style.display = tfs.includes(tf) ? "" : "none";
+  }
+
+  // Colonna Mercato: mostra solo se ci sono più mercati.
+  const thMercato = $('thMercato');
+  if (thMercato) thMercato.style.display = multiMarket ? "" : "none";
+
+  const mkLabels = mks.map(m => availableMarkets[m]?.label || m).join(", ");
+  $('genTs').textContent = data.generated_at
+    ? `Ultima analisi: ${data.generated_at.replace("T"," ")} · ${data.count} titoli · Mercati: ${mkLabels} · TF: ${tfs.join(", ")}`
+    : "";
+
+  const tbody = $('rows');
+  if (!shown.length) {
+    tbody.innerHTML = '<tr><td class="empty" colspan="10">Nessun dato ancora. Premi "Riesegui analisi".</td></tr>';
+    return;
+  }
+  tbody.innerHTML = shown.map(r => {
+    const conv = r.Convenienza ?? 0;
+    const cells = ["1h","1d","1wk","1mo"].map(tf =>
+      tfs.includes(tf) ? `<td class="num agg">${fmt(r["agg_"+tf])}</td>` : ""
+    ).join("");
+    const mercatoCell = multiMarket
+      ? `<td class="tag">${esc(r.Mercato) || "—"}</td>`
+      : "";
+    return `<tr>
+      <td class="rank num">${r.Rank}</td>
+      <td class="ticker">${esc(r.Ticker)}</td>
+      <td class="name">${esc(r.Nome) || "—"}</td>
+      ${mercatoCell}
+      <td>
+        <div class="conv">
+          <div class="track"><div class="fill" style="width:${Math.max(0,Math.min(100,conv))}%"></div></div>
+          <div class="val">${fmt(conv)}</div>
+        </div>
+      </td>
+      <td class="num agg">${fmt(r.AggLine_combined)}</td>
+      ${cells}
+    </tr>`;
+  }).join("");
+}
+
+function esc(s) {
+  if (s === null || s === undefined) return "";
+  return String(s).replace(/[&<>"']/g, c =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+async function loadResults() {
+  const res = await fetch('/api/results');
+  renderTable(await res.json());
+}
+
+function setProgress(p) {
+  $('progressWrap').classList.toggle('active', p.running || p.progress > 0 && p.progress < 100);
+  $('progressBar').style.width = (p.progress || 0) + '%';
+  $('progressPct').textContent = (p.progress || 0) + '%';
+  $('progressMsg').textContent = p.message || '';
+  $('errBox').style.display = p.error ? 'block' : 'none';
+  $('errBox').textContent = p.error ? ('Errore: ' + p.error) : '';
+}
+
+async function poll() {
+  const res = await fetch('/api/progress');
+  const p = await res.json();
+  setProgress(p);
+  if (!p.running) {
+    clearInterval(pollTimer); pollTimer = null;
+    $('runBtn').disabled = false;
+    $('runBtn').textContent = 'Riesegui analisi';
+    if (!p.error) await loadResults();
+    if (p.progress >= 100) setTimeout(() => $('progressWrap').classList.remove('active'), 1500);
+  }
+}
+
+async function run() {
+  const tfs = selectedTimeframes();
+  const mks = selectedMarkets();
+  if (!tfs.length) { alert('Seleziona almeno un timeframe.'); return; }
+  if (!mks.length) { alert('Seleziona almeno un mercato.'); return; }
+  $('runBtn').disabled = true;
+  $('runBtn').textContent = 'Analisi in corso…';
+  setProgress({ running: true, progress: 0, message: 'Avvio…' });
+  const res = await fetch('/api/run', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ timeframes: tfs, markets: mks })
+  });
+  if (res.status === 409) {
+    // gia' in corso: aggancia il polling
+  } else if (!res.ok) {
+    const j = await res.json().catch(() => ({}));
+    setProgress({ running: false, error: j.error || 'Avvio fallito' });
+    $('runBtn').disabled = false; $('runBtn').textContent = 'Riesegui analisi';
+    return;
+  }
+  if (!pollTimer) pollTimer = setInterval(poll, 1000);
+}
+
+// Carica mercati disponibili per le label nella metainfo.
+let availableMarkets = {
+  sp500:     { label: "S&P 500" },
+  nasdaq100: { label: "NASDAQ-100" },
+  djia:      { label: "Dow Jones 30" },
+  ftse_mib:  { label: "FTSE MIB" },
+  ftse100:   { label: "FTSE 100" },
+  dax40:     { label: "DAX 40" },
+  cac40:     { label: "CAC 40" },
+  ibex35:    { label: "IBEX 35" },
+  aex:       { label: "AEX" },
+};
+
+$('runBtn').addEventListener('click', run);
+$('topN').addEventListener('change', loadResults);
+
+loadResults();
+fetch('/api/progress').then(r => r.json()).then(p => {
+  setProgress(p);
+  if (p.running) {
+    $('runBtn').disabled = true; $('runBtn').textContent = 'Analisi in corso…';
+    if (!pollTimer) pollTimer = setInterval(poll, 1000);
+  }
+});
+</script>
+</body>
+</html>

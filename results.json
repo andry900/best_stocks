@@ -1,0 +1,413 @@
+{
+  "generated_at": "2026-09-10T14:22:47",
+  "timeframes": [
+    "1h",
+    "1d"
+  ],
+  "markets": [
+    "ftse_mib"
+  ],
+  "count": 40,
+  "rows": [
+    {
+      "Rank": 1,
+      "Ticker": "MONC.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 24.61,
+      "Convenienza": 75.39,
+      "TF_usati": "1h,1d",
+      "agg_1h": 23.55,
+      "agg_1d": 25.68
+    },
+    {
+      "Rank": 2,
+      "Ticker": "HER.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 25.39,
+      "Convenienza": 74.61,
+      "TF_usati": "1h,1d",
+      "agg_1h": 33.19,
+      "agg_1d": 17.59
+    },
+    {
+      "Rank": 3,
+      "Ticker": "BC.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 25.87,
+      "Convenienza": 74.13,
+      "TF_usati": "1h,1d",
+      "agg_1h": 36.06,
+      "agg_1d": 15.67
+    },
+    {
+      "Rank": 4,
+      "Ticker": "PST.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 29.38,
+      "Convenienza": 70.62,
+      "TF_usati": "1h,1d",
+      "agg_1h": 35.51,
+      "agg_1d": 23.24
+    },
+    {
+      "Rank": 5,
+      "Ticker": "AVIO.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 31.0,
+      "Convenienza": 69.0,
+      "TF_usati": "1h,1d",
+      "agg_1h": 34.46,
+      "agg_1d": 27.54
+    },
+    {
+      "Rank": 6,
+      "Ticker": "TRN.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 33.34,
+      "Convenienza": 66.66,
+      "TF_usati": "1h,1d",
+      "agg_1h": 49.13,
+      "agg_1d": 17.55
+    },
+    {
+      "Rank": 7,
+      "Ticker": "AMP.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 35.34,
+      "Convenienza": 64.66,
+      "TF_usati": "1h,1d",
+      "agg_1h": 45.54,
+      "agg_1d": 25.14
+    },
+    {
+      "Rank": 8,
+      "Ticker": "IG.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 37.28,
+      "Convenienza": 62.72,
+      "TF_usati": "1h,1d",
+      "agg_1h": 47.7,
+      "agg_1d": 26.86
+    },
+    {
+      "Rank": 9,
+      "Ticker": "TIT.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 38.55,
+      "Convenienza": 61.45,
+      "TF_usati": "1h,1d",
+      "agg_1h": 31.6,
+      "agg_1d": 45.51
+    },
+    {
+      "Rank": 10,
+      "Ticker": "NEXI.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 40.3,
+      "Convenienza": 59.7,
+      "TF_usati": "1h,1d",
+      "agg_1h": 50.75,
+      "agg_1d": 29.86
+    },
+    {
+      "Rank": 11,
+      "Ticker": "LDO.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 40.92,
+      "Convenienza": 59.08,
+      "TF_usati": "1h,1d",
+      "agg_1h": 64.08,
+      "agg_1d": 17.75
+    },
+    {
+      "Rank": 12,
+      "Ticker": "ENEL.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 41.42,
+      "Convenienza": 58.58,
+      "TF_usati": "1h,1d",
+      "agg_1h": 64.09,
+      "agg_1d": 18.75
+    },
+    {
+      "Rank": 13,
+      "Ticker": "CPR.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 42.2,
+      "Convenienza": 57.8,
+      "TF_usati": "1h,1d",
+      "agg_1h": 50.43,
+      "agg_1d": 33.97
+    },
+    {
+      "Rank": 14,
+      "Ticker": "BAMI.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 42.33,
+      "Convenienza": 57.67,
+      "TF_usati": "1h,1d",
+      "agg_1h": 49.18,
+      "agg_1d": 35.47
+    },
+    {
+      "Rank": 15,
+      "Ticker": "FCT.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 42.72,
+      "Convenienza": 57.28,
+      "TF_usati": "1h,1d",
+      "agg_1h": 42.52,
+      "agg_1d": 42.93
+    },
+    {
+      "Rank": 16,
+      "Ticker": "BZU.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 42.9,
+      "Convenienza": 57.1,
+      "TF_usati": "1h,1d",
+      "agg_1h": 37.78,
+      "agg_1d": 48.02
+    },
+    {
+      "Rank": 17,
+      "Ticker": "STLAM.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 43.07,
+      "Convenienza": 56.93,
+      "TF_usati": "1h,1d",
+      "agg_1h": 32.4,
+      "agg_1d": 53.74
+    },
+    {
+      "Rank": 18,
+      "Ticker": "SRG.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 43.35,
+      "Convenienza": 56.65,
+      "TF_usati": "1h,1d",
+      "agg_1h": 61.5,
+      "agg_1d": 25.2
+    },
+    {
+      "Rank": 19,
+      "Ticker": "REC.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 45.05,
+      "Convenienza": 54.95,
+      "TF_usati": "1h,1d",
+      "agg_1h": 60.58,
+      "agg_1d": 29.52
+    },
+    {
+      "Rank": 20,
+      "Ticker": "STMMI.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 45.78,
+      "Convenienza": 54.22,
+      "TF_usati": "1h,1d",
+      "agg_1h": 39.97,
+      "agg_1d": 51.59
+    },
+    {
+      "Rank": 21,
+      "Ticker": "SPM.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 46.38,
+      "Convenienza": 53.62,
+      "TF_usati": "1h,1d",
+      "agg_1h": 53.03,
+      "agg_1d": 39.74
+    },
+    {
+      "Rank": 22,
+      "Ticker": "ISP.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 47.79,
+      "Convenienza": 52.21,
+      "TF_usati": "1h,1d",
+      "agg_1h": 58.94,
+      "agg_1d": 36.64
+    },
+    {
+      "Rank": 23,
+      "Ticker": "BPE.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 49.09,
+      "Convenienza": 50.91,
+      "TF_usati": "1h,1d",
+      "agg_1h": 41.27,
+      "agg_1d": 56.9
+    },
+    {
+      "Rank": 24,
+      "Ticker": "FBK.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 49.27,
+      "Convenienza": 50.73,
+      "TF_usati": "1h,1d",
+      "agg_1h": 66.69,
+      "agg_1d": 31.84
+    },
+    {
+      "Rank": 25,
+      "Ticker": "BMED.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 49.35,
+      "Convenienza": 50.65,
+      "TF_usati": "1h,1d",
+      "agg_1h": 65.69,
+      "agg_1d": 33.01
+    },
+    {
+      "Rank": 26,
+      "Ticker": "UNI.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 49.47,
+      "Convenienza": 50.53,
+      "TF_usati": "1h,1d",
+      "agg_1h": 53.2,
+      "agg_1d": 45.73
+    },
+    {
+      "Rank": 27,
+      "Ticker": "RACE.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 49.75,
+      "Convenienza": 50.25,
+      "TF_usati": "1h,1d",
+      "agg_1h": 62.79,
+      "agg_1d": 36.71
+    },
+    {
+      "Rank": 28,
+      "Ticker": "PRY.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 51.57,
+      "Convenienza": 48.43,
+      "TF_usati": "1h,1d",
+      "agg_1h": 41.26,
+      "agg_1d": 61.88
+    },
+    {
+      "Rank": 29,
+      "Ticker": "DIA.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 52.3,
+      "Convenienza": 47.7,
+      "TF_usati": "1h,1d",
+      "agg_1h": 60.75,
+      "agg_1d": 43.85
+    },
+    {
+      "Rank": 30,
+      "Ticker": "AZM.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 52.68,
+      "Convenienza": 47.32,
+      "TF_usati": "1h,1d",
+      "agg_1h": 55.63,
+      "agg_1d": 49.73
+    },
+    {
+      "Rank": 31,
+      "Ticker": "MB.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 53.15,
+      "Convenienza": 46.85,
+      "TF_usati": "1h,1d",
+      "agg_1h": 53.96,
+      "agg_1d": 52.33
+    },
+    {
+      "Rank": 32,
+      "Ticker": "BMPS.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 54.71,
+      "Convenienza": 45.29,
+      "TF_usati": "1h,1d",
+      "agg_1h": 60.11,
+      "agg_1d": 49.31
+    },
+    {
+      "Rank": 33,
+      "Ticker": "UCG.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 54.74,
+      "Convenienza": 45.26,
+      "TF_usati": "1h,1d",
+      "agg_1h": 62.05,
+      "agg_1d": 47.44
+    },
+    {
+      "Rank": 34,
+      "Ticker": "A2A.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 58.15,
+      "Convenienza": 41.85,
+      "TF_usati": "1h,1d",
+      "agg_1h": 54.62,
+      "agg_1d": 61.69
+    },
+    {
+      "Rank": 35,
+      "Ticker": "ENI.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 62.06,
+      "Convenienza": 37.94,
+      "TF_usati": "1h,1d",
+      "agg_1h": 68.74,
+      "agg_1d": 55.39
+    },
+    {
+      "Rank": 36,
+      "Ticker": "INW.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 65.75,
+      "Convenienza": 34.25,
+      "TF_usati": "1h,1d",
+      "agg_1h": 70.9,
+      "agg_1d": 60.6
+    },
+    {
+      "Rank": 37,
+      "Ticker": "G.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 74.88,
+      "Convenienza": 25.12,
+      "TF_usati": "1h,1d",
+      "agg_1h": 77.08,
+      "agg_1d": 72.68
+    },
+    {
+      "Rank": 38,
+      "Ticker": "TEN.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 76.28,
+      "Convenienza": 23.72,
+      "TF_usati": "1h,1d",
+      "agg_1h": 71.92,
+      "agg_1d": 80.63
+    },
+    {
+      "Rank": 39,
+      "Ticker": "LTMC.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 77.68,
+      "Convenienza": 22.32,
+      "TF_usati": "1h,1d",
+      "agg_1h": 76.84,
+      "agg_1d": 78.52
+    },
+    {
+      "Rank": 40,
+      "Ticker": "IVG.MI",
+      "Mercato": "FTSE MIB",
+      "AggLine_combined": 78.24,
+      "Convenienza": 21.76,
+      "TF_usati": "1h,1d",
+      "agg_1h": 72.15,
+      "agg_1d": 84.32
+    }
+  ]
+}
