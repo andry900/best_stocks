@@ -377,9 +377,11 @@ def sp500_tickers() -> list[tuple[str, str]]:
 
 
 def nasdaq100_tickers() -> list[tuple[str, str]]:
-    # La tabella componenti non e' piu' presente su Wikipedia: uso stockanalysis.com.
-    url = "https://stockanalysis.com/list/nasdaq-100-stocks/"
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    url = "https://www.slickcharts.com/nasdaq100"
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    })
     html = urllib.request.urlopen(req, timeout=30).read().decode()
     tables = pd.read_html(io.StringIO(html))
     for tbl in tables:
@@ -636,7 +638,7 @@ def run_scan(timeframes=None, weights=None, limit=0, progress_cb=None, markets=N
         period = PERIOD_FOR.get(tf, "3y")
         report(base, f"Download dati timeframe {tf} (period={period}) ...")
 
-        batch_size = BATCH_SIZE.get(tf, len(tickers))
+        batch_size = max(BATCH_SIZE.get(tf, len(tickers)), 1)
         batches = [tickers[s:s + batch_size] for s in range(0, len(tickers), batch_size)]
         raw_frames: dict[str, pd.DataFrame] = {}
 
