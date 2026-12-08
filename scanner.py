@@ -1,35 +1,48 @@
 #!/usr/bin/env python3
 """
-S&P500 Oversold Scanner
-=======================
+Scanner "Trend & RSI Navigator"
+===============================
 
-Port fedele della "Aggregated Line" dell'indicatore Pine Script
-"Professional Multi-Indicator Oscillator V6.0.5" (aggLineSmooth), applicato a
-tutte le aziende dell'S&P500 su piu' timeframe.
+Porta la logica di selezione del Pine Script della cartella `pineOscillator`
+("Trend & RSI Navigator", file "Professional Multi-Indicator Oscillator.pine")
+e la applica a tutte le azioni dei mercati gestiti, su piu' timeframe.
 
-Semantica (identica al Pine):
-    aggLineSmooth BASSA  = ipervenduto / possibile minimo  -> "sottovalutata" (tecnicamente)
-    aggLineSmooth ALTA   = ipercomprato / possibile massimo
+Il modello e' un sistema **solo long** sul trend (porting fedele di
+`pineOscillator/research/reference.py`, verificato a parita' col Pine):
 
-Il punteggio di convenienza mostrato e' definito come:
-    convenienza = 100 - aggLineSmooth
-cosi' i titoli piu' ipervenduti (aggLine piu' bassa) hanno la convenienza piu' alta.
+    trend   = SMA(close, 200)                 (giornaliero; scalato su 1W/1M)
+    BUY      = il prezzo rientra sopra trend+4% (reclaim) OPPURE rompe il
+               massimo delle ultime 55 barre restando sopra il trend (breakout)
+    SELL     = il prezzo perde trend-4%
+    Esecuzione = Tempo reale (ordine stop): i livelli BUY/SELL sono fissati alla
+               chiusura precedente e scattano al tocco di high/low.
 
-ATTENZIONE: questo misura una condizione TECNICA di ipervenduto, NON la
-sottovalutazione fondamentale (P/E, DCF, ...). Non e' un consiglio finanziario.
+A ogni titolo, all'ultima barra, il modello assegna uno **stato**:
+    - BUY appena scattato / appena entrata in posizione (ENTRATA);
+    - in AVVICINAMENTO al livello BUY (flat, sotto al trigger);
+    - gia' LONG da tempo;
+    - LONTANO dal BUY, oppure appena USCITO.
 
-Uso:
-    python sp500_oversold_scanner.py                 # top 10, TF 1d/1wk/1mo
-    python sp500_oversold_scanner.py --top 20
-    python sp500_oversold_scanner.py --timeframes 1d 1wk
-    python sp500_oversold_scanner.py --limit 30      # solo primi 30 ticker (test rapido)
-    python sp500_oversold_scanner.py --csv out.csv
+La classifica ordina per **Score** (0-100): piu' alto = piu' vicino/migliore
+come ingresso in area BUY ora. Lo Score combina la vicinanza al trigger BUY con
+un bonus di qualita' (conferma sui timeframe superiori gia' LONG + marcatore
+MINIMO recente, che nei test del Pine ha mostrato extra-rendimento a 20 barre).
+
+ATTENZIONE: condizione TECNICA di trend, NON una valutazione fondamentale.
+Non e' un consiglio finanziario.
+
+Uso CLI:
+    python scanner.py                      # top 15, TF 1d/1wk/1mo
+    python scanner.py --top 25 --timeframes 1d 1wk
+    python scanner.py --limit 30           # solo primi 30 ticker (test rapido)
+    python scanner.py --csv out.csv
 """
 
 from __future__ import annotations
 
 import argparse
 import io
+import math
 import sys
 import urllib.request
 import warnings
@@ -43,254 +56,322 @@ warnings.filterwarnings("ignore")
 class ScanCancelled(Exception):
     """Lanciata quando l'utente interrompe l'analisi."""
 
+
 # ---------------------------------------------------------------------------
-# PARAMETRI (default identici agli input del Pine Script)
+# PARAMETRI DEL MODELLO (identici al Pine / a research/reference.py)
 # ---------------------------------------------------------------------------
-RSI_LENGTH = 14
-STOCH_LENGTH = 14
-MACD_FAST, MACD_SLOW, MACD_SIGNAL = 12, 26, 9
-BB_LENGTH = 20
-BB_MULT = 2.0
-MA_FAST_LENGTH = 21
-MA_SLOW_LENGTH = 50
-ADX_LENGTH = 14
-SMOOTHING_LENGTH = 3
-
-Z_WINDOW = 100
-Z_CLAMP = 2.5
-
-BUY_ZONE = 25.0
-SELL_ZONE = 75.0
-NEUTRAL = 50.0
-
-CONTEXT_INFLUENCE = 0.25
-ADX_LOW = 18.0
-ADX_HIGH = 28.0
-USE_HTF = True
-USE_SQUEEZE = True
-
-# Barre minime richieste perche' i z-score / medie mobili siano affidabili.
-MIN_BARS = Z_WINDOW + MA_SLOW_LENGTH  # 150
-
-# Higher timeframe usato per il bias di contesto, per ciascun timeframe base.
-# (regola pandas per il resample verso l'alto)
-HTF_RULE = {
-    "1h": "1D",
-    "60m": "1D",
-    "1d": "1W",
-    "1wk": "1ME",
-    "1mo": "1QE",
+# Profilo per classe di asset. I mercati gestiti sono azioni -> "stock".
+PROFILE = {
+    "stock":  dict(tl=200, bn=55, slope=0,  band=0.04, bx=0.04, brk=True,  stop=None),
+    "etf":    dict(tl=200, bn=55, slope=0,  band=0.04, bx=0.04, brk=False, stop=None),
+    "crypto": dict(tl=100, bn=55, slope=20, band=0.04, bx=0.0,  brk=True,  stop=3.0),
 }
+ASSET_KIND = "stock"  # tutti i mercati gestiti sono singole azioni
 
-# Periodo di download per timeframe: abbastanza lungo da coprire MIN_BARS.
+RSI_LENGTH = 14
+
+# Soglie di classificazione / punteggio.
+WATCH_CAP = 10.0          # % massima dal livello BUY per essere "in avvicinamento"
+FRESH_BARS = {"1d": 5, "1wk": 3, "1mo": 2}  # barre entro cui una posizione e' "appena entrata"
+MIN_RECENT_BARS = 10      # barre entro cui un marcatore MINIMO conta come "recente"
+
+# Giorni di calendario "medi" rappresentati da una barra, per lo scaling del
+# profilo sui timeframe superiori (come timeframe.in_seconds() del Pine).
+MONTH_DAYS = 2628003 / 86400.0  # timeframe.in_seconds("1M") / 86400
+BAR_DAYS = {"1d": 1.0, "1wk": 5.0, "1mo": MONTH_DAYS * 5.0 / 7.0}
+
+# Periodo di download per timeframe: abbastanza lungo da coprire il trend a 200.
 PERIOD_FOR = {
-    "1h": "2y",   # intraday: yfinance limita la storia
-    "60m": "2y",
     "1d": "3y",
     "1wk": "10y",
     "1mo": "max",
 }
 
-
-# ---------------------------------------------------------------------------
-# HELPERS (equivalenti alle funzioni ta.* del Pine)
-# ---------------------------------------------------------------------------
-def clamp(v, lo, hi):
-    return np.clip(v, lo, hi)
-
-
-def ema(s: pd.Series, length: int) -> pd.Series:
-    # Pine ta.ema: alpha = 2/(length+1)
-    return s.ewm(span=length, adjust=False).mean()
-
-
-def rma(s: pd.Series, length: int) -> pd.Series:
-    # Pine ta.rma (Wilder): alpha = 1/length
-    return s.ewm(alpha=1.0 / length, adjust=False).mean()
-
-
-def sma(s: pd.Series, length: int) -> pd.Series:
-    return s.rolling(length).mean()
-
-
-def stdev(s: pd.Series, length: int) -> pd.Series:
-    # Pine ta.stdev usa la deviazione standard di popolazione (ddof=0)
-    return s.rolling(length).std(ddof=0)
-
-
-def highest(s: pd.Series, length: int) -> pd.Series:
-    return s.rolling(length).max()
-
-
-def lowest(s: pd.Series, length: int) -> pd.Series:
-    return s.rolling(length).min()
-
-
-def smoothstep(edge0: float, edge1: float, x: pd.Series) -> pd.Series:
-    denom = max(edge1 - edge0, 1e-6)
-    t = clamp((x - edge0) / denom, 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
-
-
-def peak_score(x: pd.Series, center: float, radius: float) -> pd.Series:
-    return clamp(100.0 - (x - center).abs() / max(radius, 1e-6) * 100.0, 0.0, 100.0)
-
-
-def z_to_100(x: pd.Series, length: int, clamp_sigma: float, invert: bool) -> pd.Series:
-    m = sma(x, length)
-    sd = stdev(x, length)
-    z = np.where(sd > 0.0, (x - m) / sd.replace(0, np.nan), 0.0)
-    z = pd.Series(z, index=x.index).fillna(0.0)
-    z = clamp(z, -clamp_sigma, clamp_sigma)
-    mapped = 50.0 + 50.0 * z / clamp_sigma
-    return (100.0 - mapped) if invert else mapped
+# Timeframe gestiti (testati e verificati a parita' col Pine: 1D, 1W, 1M).
+# Ordine dal piu' granulare al piu' ampio: il primo presente guida la classifica.
+TF_ORDER = ["1d", "1wk", "1mo"]
+TF_LABEL = {"1d": "1D", "1wk": "1W", "1mo": "1M"}
 
 
 # ---------------------------------------------------------------------------
-# HIGHER TIMEFRAME TREND (bias di contesto)
+# INDICATORI equivalenti al Pine (base per il modello)
 # ---------------------------------------------------------------------------
-def htf_trend_score(close: pd.Series, rule: str | None) -> pd.Series:
-    """Ricrea htfTrendScore: 25 se trend HTF rialzista, 75 se ribassista, 50 neutro."""
-    if not USE_HTF or rule is None:
-        return pd.Series(50.0, index=close.index)
-    htf_close = close.resample(rule).last().dropna()
-    if len(htf_close) < MA_SLOW_LENGTH:
-        return pd.Series(50.0, index=close.index)
-    htf_fast = ema(htf_close, MA_FAST_LENGTH)
-    htf_slow = ema(htf_close, MA_SLOW_LENGTH)
-    htf_dir = np.sign(htf_fast - htf_slow)  # +1 bull, -1 bear, 0 flat
-    # allinea al timeframe base senza guardare al futuro (ultimo valore HTF confermato)
-    dir_base = htf_dir.reindex(close.index, method="ffill")
-    score = pd.Series(50.0, index=close.index)
-    score = score.mask(dir_base > 0, 25.0)
-    score = score.mask(dir_base < 0, 75.0)
-    return clamp(score, 0.0, 100.0)
+# Nota: i segnali BUY/SELL dipendono solo da SMA (trend) e dal massimo mobile
+# (breakout), entrambi esatti. ATR/RSI/EMA servono al gate "ready" e ai pannelli
+# informativi, quindi l'uso di EWM vettoriale per RMA/EMA non sposta i segnali.
+def _sma(x: np.ndarray, n: int) -> np.ndarray:
+    return pd.Series(x).rolling(n).mean().to_numpy()
+
+
+def _rma(x: np.ndarray, n: int) -> np.ndarray:
+    return pd.Series(x).ewm(alpha=1.0 / n, adjust=False).mean().to_numpy()
+
+
+def _highest(x: np.ndarray, n: int) -> np.ndarray:
+    return pd.Series(x).rolling(n).max().to_numpy()
+
+
+def _lowest(x: np.ndarray, n: int) -> np.ndarray:
+    return pd.Series(x).rolling(n).min().to_numpy()
+
+
+def _rsi(close: np.ndarray, n: int = 14) -> np.ndarray:
+    ch = np.diff(close, prepend=np.nan)
+    up = _rma(np.maximum(ch, 0.0), n)
+    dn = _rma(np.maximum(-ch, 0.0), n)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        r = 100.0 - 100.0 / (1.0 + up / dn)
+    r = np.where(dn == 0, 100.0, np.where(up == 0, 0.0, r))
+    return r
+
+
+def _atr(h: np.ndarray, l: np.ndarray, c: np.ndarray, n: int = 14) -> np.ndarray:
+    pc = np.roll(c, 1)
+    tr = np.maximum(h - l, np.maximum(np.abs(h - pc), np.abs(l - pc)))
+    tr[0] = h[0] - l[0]
+    return _rma(tr, n)
+
+
+def _bars_since_true(x: np.ndarray) -> np.ndarray:
+    out = np.full(len(x), 10**9)
+    last = -10**9
+    for i, v in enumerate(x):
+        if v:
+            last = i
+        out[i] = i - last if last > -10**9 else 10**9
+    return out
+
+
+def _pine_round(x: float) -> int:
+    return int(math.floor(x + 0.5))
+
+
+def _scaled_profile(kind: str, bar_days: float = 1.0) -> dict:
+    """Scaling dei parametri sul timeframe (grafici 1D e oltre), come nel Pine."""
+    p = dict(PROFILE[kind])
+    if bar_days > 1:
+        p["tl"] = max(6, _pine_round(p["tl"] / bar_days))
+        p["bn"] = max(4, _pine_round(p["bn"] / bar_days))
+        if p["slope"]:
+            p["slope"] = max(2, _pine_round(p["slope"] / bar_days))
+        if p["stop"]:
+            p["stop"] = p["stop"] / math.sqrt(bar_days)
+    return p
 
 
 # ---------------------------------------------------------------------------
-# CALCOLO AGGREGATED LINE per un singolo titolo/timeframe
+# MINIMO / MASSIMO (RSI estremo + divergenza + barra di inversione)
 # ---------------------------------------------------------------------------
-def aggregated_line(df: pd.DataFrame, htf_rule: str | None) -> pd.Series | None:
-    """Ritorna la serie aggLineSmooth (0-100). None se dati insufficienti."""
+def _bottom_signals(o, h, l, c) -> np.ndarray:
+    """Ritorna l'array booleano dei marcatori MINIMO (porting di reference.extremes)."""
+    n = len(c)
+    r = _rsi(c, 14)
+    P = 3
+    lo7 = _lowest(l, 2 * P + 1)
+    dbull = np.zeros(n, bool)
+    ll = lr = lb = None
+    for i in range(2 * P, n):
+        j = i - P
+        if l[j] == lo7[i] and not np.isnan(r[j]):
+            if lb is not None and j - lb <= 60 and l[j] < ll and r[j] > lr + 2:
+                dbull[i] = True
+            ll, lr, lb = l[j], r[j], j
+    ph = np.concatenate([[np.nan], h[:-1]])
+    bot = (_bars_since_true(r < 30) <= 5) & (_bars_since_true(dbull) <= 10) & (c > ph) & (c > o)
+    out = np.zeros(n, bool)
+    last = -10**9
+    for i in np.where(bot)[0]:
+        if i - last >= 10:
+            out[i] = True
+            last = i
+    return out
+
+
+# ---------------------------------------------------------------------------
+# MODELLO TREND: stato all'ultima barra per un titolo/timeframe
+# ---------------------------------------------------------------------------
+def trend_snapshot(df: pd.DataFrame, bar_days: float = 1.0) -> dict | None:
+    """Esegue il modello solo-long (modalita' Tempo reale/tocco) e ritorna lo
+    stato all'ultima barra, con i livelli d'ordine per la barra successiva.
+
+    None se i dati sono insufficienti per il trend a `tl` barre.
+    """
     df = df.dropna(subset=["Close"]).copy()
-    if len(df) < MIN_BARS:
+    cols = {k: df[k].to_numpy(float) for k in ("Open", "High", "Low", "Close") if k in df}
+    if "Close" not in cols:
+        return None
+    o = cols.get("Open", cols["Close"])
+    h = cols.get("High", cols["Close"])
+    l = cols.get("Low", cols["Close"])
+    c = cols["Close"]
+    n = len(c)
+
+    p = _scaled_profile(ASSET_KIND, bar_days)
+    tl, bn, bx = p["tl"], p["bn"], p["bx"]
+    warm = max(tl, bn, 20)
+    if n < warm + 2:
         return None
 
-    close, high, low = df["Close"], df["High"], df["Low"]
-    volume = df.get("Volume", pd.Series(np.nan, index=df.index))
+    trend = _sma(c, tl)
+    a = _atr(h, l, c, 14)
+    chan = _highest(h, bn)
+    band = trend * (1.0 + p["band"])
+    brk = p["brk"]
 
-    # --- RAW RSI (identico allo standard TradingView) ---
-    change = close.diff()
-    up = rma(change.clip(lower=0.0), RSI_LENGTH)
-    down = rma((-change).clip(lower=0.0), RSI_LENGTH)
-    rsi = np.where(down == 0, 100.0, np.where(up == 0, 0.0, 100.0 - 100.0 / (1.0 + up / down)))
-    rsi = pd.Series(rsi, index=close.index)
-    rsi_score = clamp(100.0 * (rsi - 25.0) / 50.0, 0.0, 100.0)
+    holding = False
+    stop = np.nan
+    hc = np.nan
+    buy_l = np.nan
+    sell_l = np.nan
+    entry_price = np.nan
+    entry_i = -1
+    last_buy_i = -1
+    last_sell_i = -1
 
-    # --- Stocastico ---
-    ll = lowest(low, STOCH_LENGTH)
-    hh = highest(high, STOCH_LENGTH)
-    k_raw = np.where((hh - ll) != 0, 100.0 * (close - ll) / (hh - ll), 0.0)
-    k_raw = pd.Series(k_raw, index=close.index)
-    k = sma(k_raw, 3)
-    stoch_score = clamp(k, 0.0, 100.0)
+    for i in range(n):
+        ready = i >= warm and not np.isnan(a[i]) and not np.isnan(trend[i])
+        if ready:
+            if holding:
+                hit = (not np.isnan(sell_l)) and l[i] <= sell_l
+                if hit:
+                    holding = False
+                    stop = np.nan
+                    last_sell_i = i
+                else:
+                    hc = max(hc, c[i]) if not np.isnan(hc) else c[i]
+                    if p["stop"]:
+                        stop = max(stop, hc - p["stop"] * a[i]) if not np.isnan(stop) else hc - p["stop"] * a[i]
+            else:
+                hit = (not np.isnan(buy_l)) and h[i] >= buy_l
+                if hit:
+                    holding = True
+                    hc = c[i]
+                    entry_price = max(o[i], buy_l)
+                    entry_i = i
+                    last_buy_i = i
+                    stop = c[i] - p["stop"] * a[i] if p["stop"] else np.nan
+        # Livelli d'ordine per la barra successiva, fissati a questa chiusura.
+        buy_l = np.nan
+        sell_l = np.nan
+        if ready:
+            if holding:
+                sell_l = trend[i] * (1.0 - bx)
+                if not np.isnan(stop):
+                    sell_l = max(sell_l, stop)
+            else:
+                rec = band[i] if c[i] <= band[i] else np.nan
+                brk_l = max(chan[i], trend[i]) if brk else np.nan
+                if np.isnan(brk_l) or (not np.isnan(rec) and rec <= brk_l):
+                    buy_l = rec
+                else:
+                    buy_l = brk_l
 
-    # --- MACD histogram z-score ---
-    macd_line = ema(close, MACD_FAST) - ema(close, MACD_SLOW)
-    macd_signal_line = ema(macd_line, MACD_SIGNAL)
-    macd_hist = macd_line - macd_signal_line
-    macd_score = clamp(z_to_100(macd_hist, Z_WINDOW, Z_CLAMP, False), 0.0, 100.0)
+    rsi = _rsi(c, 14)
+    bot = _bottom_signals(o, h, l, c)
+    bot_idx = np.where(bot)[0]
+    min_recent = int((n - 1) - bot_idx[-1]) if len(bot_idx) else None
 
-    # --- Bollinger %B + squeeze ---
-    bb_basis = sma(close, BB_LENGTH)
-    bb_dev = BB_MULT * stdev(close, BB_LENGTH)
-    bb_lower = bb_basis - bb_dev
-    bb_upper = bb_basis + bb_dev
-    bb_score = np.where(bb_upper != bb_lower,
-                        (close - bb_lower) / (bb_upper - bb_lower) * 100.0, 50.0)
-    bb_score = clamp(pd.Series(bb_score, index=close.index), 0.0, 100.0)
+    return {
+        "close": float(c[-1]),
+        "trend": float(trend[-1]) if not np.isnan(trend[-1]) else None,
+        "in_pos": bool(holding),
+        "buy_level": float(buy_l) if not np.isnan(buy_l) else None,
+        "sell_level": float(sell_l) if not np.isnan(sell_l) else None,
+        "entry_price": float(entry_price) if holding and not np.isnan(entry_price) else None,
+        "bars_held": int((n - 1) - entry_i) if holding and entry_i >= 0 else None,
+        "bars_since_buy": int((n - 1) - last_buy_i) if last_buy_i >= 0 else None,
+        "fresh_buy": bool(last_buy_i == n - 1),
+        "fresh_sell": bool(last_sell_i == n - 1),
+        "rsi": float(rsi[-1]) if not np.isnan(rsi[-1]) else None,
+        "min_recent": min_recent,
+        "n_bars": n,
+    }
 
-    bb_width = np.where(bb_basis != 0.0, (bb_upper - bb_lower) / bb_basis, 0.0)
-    bb_width = pd.Series(bb_width, index=close.index)
-    bw_mean = sma(bb_width, Z_WINDOW)
-    bw_sd = stdev(bb_width, Z_WINDOW)
-    bw_z = np.where(bw_sd > 0.0, (bb_width - bw_mean) / bw_sd.replace(0, np.nan), 0.0)
-    bw_z = pd.Series(bw_z, index=close.index).fillna(0.0)
-    is_squeeze = pd.Series(USE_SQUEEZE & (bw_z < -1.0), index=close.index)
-    bb_score = bb_score.mask(is_squeeze, 50.0)
 
-    # --- Volume flow ---
-    vol = volume.fillna(0.0)
-    vol_avg = sma(vol, Z_WINDOW).fillna(0.0)
-    volume_usable = bool((vol_avg.iloc[-1] > 0.0) and not np.isnan(volume.iloc[-1]))
-    vf = np.where(close > close.shift(1), vol,
-                  np.where(close < close.shift(1), -vol, 0.0))
-    vf = pd.Series(vf, index=close.index)
-    obv_raw = z_to_100(vf, Z_WINDOW, Z_CLAMP, False)
-    obv_score = clamp(obv_raw, 0.0, 100.0) if volume_usable else pd.Series(50.0, index=close.index)
+# ---------------------------------------------------------------------------
+# CLASSIFICAZIONE + PUNTEGGIO (logica "Vicinanza + qualita'")
+# ---------------------------------------------------------------------------
+def _clamp(v, lo, hi):
+    return max(lo, min(hi, v))
 
-    # --- Contesto: EMA spread ---
-    ma_fast = ema(close, MA_FAST_LENGTH)
-    ma_slow = ema(close, MA_SLOW_LENGTH)
-    ema_spread = np.where(ma_slow != 0.0, (ma_fast - ma_slow) / ma_slow * 100.0, 0.0)
-    ema_spread = pd.Series(ema_spread, index=close.index)
-    es_mean = sma(ema_spread, Z_WINDOW)
-    es_sd = stdev(ema_spread, Z_WINDOW)
-    es_z = np.where(es_sd > 0.0, (ema_spread - es_mean) / es_sd.replace(0, np.nan), 0.0)
-    es_z = clamp(pd.Series(es_z, index=close.index).fillna(0.0), -Z_CLAMP, Z_CLAMP)
-    ema_trend_score = clamp(50.0 - 50.0 * es_z / Z_CLAMP, 0.0, 100.0)
 
-    # --- Contesto: ADX / DMI ---
-    up_move = high - high.shift(1)
-    down_move = low.shift(1) - low
-    plus_dm_raw = np.where((up_move > down_move) & (up_move > 0.0), up_move, 0.0)
-    minus_dm_raw = np.where((down_move > up_move) & (down_move > 0.0), down_move, 0.0)
-    plus_dm_raw = pd.Series(plus_dm_raw, index=close.index)
-    minus_dm_raw = pd.Series(minus_dm_raw, index=close.index)
-    prev_close = close.shift(1).fillna(close)
-    tr = pd.concat([(high - low),
-                    (high - prev_close).abs(),
-                    (low - prev_close).abs()], axis=1).max(axis=1)
-    atr_w = rma(tr, ADX_LENGTH)
-    plus_dm = rma(plus_dm_raw, ADX_LENGTH)
-    minus_dm = rma(minus_dm_raw, ADX_LENGTH)
-    plus_di = np.where(atr_w != 0.0, 100.0 * plus_dm / atr_w, 0.0)
-    minus_di = np.where(atr_w != 0.0, 100.0 * minus_dm / atr_w, 0.0)
-    plus_di = pd.Series(plus_di, index=close.index)
-    minus_di = pd.Series(minus_di, index=close.index)
-    di_sum = plus_di + minus_di
-    dx = np.where(di_sum != 0.0, 100.0 * (plus_di - minus_di).abs() / di_sum, 0.0)
-    dx = pd.Series(dx, index=close.index)
-    adx = rma(dx, ADX_LENGTH)
-    trend_blend = smoothstep(ADX_LOW, ADX_HIGH, adx)
-    di_balance = np.where(di_sum != 0.0, (plus_di - minus_di) / di_sum, 0.0)
-    di_balance = pd.Series(di_balance, index=close.index)
-    adx_trend_score = clamp(50.0 - 50.0 * di_balance * trend_blend, 0.0, 100.0)
+def _classify(snap: dict, tf: str):
+    """Ritorna (stato_leggibile, dist_buy_pct|None, guadagno_pct|None, trend_pct|None)."""
+    close = snap["close"]
+    trend = snap["trend"]
+    trend_pct = (close - trend) / trend * 100.0 if trend else None
 
-    # --- Contesto: HTF ---
-    htf_score = htf_trend_score(close, htf_rule)
+    if snap["in_pos"]:
+        ext = None
+        if snap["entry_price"]:
+            ext = (close - snap["entry_price"]) / snap["entry_price"] * 100.0
+        bsb = snap["bars_since_buy"]
+        if snap["fresh_buy"]:
+            stato = "BUY ora"
+        elif bsb is not None and bsb <= FRESH_BARS.get(tf, 5):
+            stato = f"Entrata {bsb}b fa"
+        else:
+            held = snap["bars_held"]
+            stato = f"LONG {held}b" if held is not None else "LONG"
+        return stato, None, ext, trend_pct
 
-    # --- Aggregazione core ---
-    w_rsi, w_stoch, w_macd, w_bb = 0.30, 0.20, 0.18, 0.22
-    w_obv = 0.10 if volume_usable else 0.0
-    sum_w = w_rsi + w_stoch + w_macd + w_bb + w_obv
-    osc_core = (rsi_score * w_rsi + stoch_score * w_stoch + macd_score * w_macd
-                + bb_score * w_bb + obv_score * w_obv) / sum_w
+    # Flat
+    bl = snap["buy_level"]
+    dist = (bl - close) / close * 100.0 if bl else None
+    if dist is not None and dist <= WATCH_CAP:
+        stato = "Avvicinamento"
+    elif snap["fresh_sell"]:
+        stato = "Uscito"
+    else:
+        stato = "Lontano"
+    return stato, dist, None, trend_pct
 
-    # --- Aggregazione contesto ---
-    ctx_w_ema, ctx_w_adx = 0.40, 0.30
-    ctx_w_htf = 0.30 if USE_HTF else 0.0
-    ctx_sum = ctx_w_ema + ctx_w_adx + ctx_w_htf
-    context_score = (ema_trend_score * ctx_w_ema + adx_trend_score * ctx_w_adx
-                     + htf_score * ctx_w_htf) / ctx_sum
 
-    context_bias = (context_score - 50.0) * CONTEXT_INFLUENCE
-    agg_raw = osc_core + context_bias
-    agg_line = np.where(is_squeeze, 50.0 + (agg_raw - 50.0) * 0.92, agg_raw)
-    agg_line = clamp(pd.Series(agg_line, index=close.index), 0.0, 100.0)
+def _base_score(stato: str, dist, ext, bsb) -> float:
+    """Punteggio base di vicinanza al BUY (0-100), senza bonus di qualita'.
 
-    agg_smooth = clamp(ema(agg_line, SMOOTHING_LENGTH), 0.0, 100.0)
-    return agg_smooth
+    Trattiamo 'BUY ora' ed 'Entrata' come lo stesso stato (posizione appena
+    aperta): piu' recente l'ingresso (bsb basso) e meno estesa sopra il prezzo
+    d'ingresso = punteggio piu' alto. Cosi' il valore non satura e l'ordine
+    interno resta informativo."""
+    if stato == "BUY ora" or stato.startswith("Entrata"):
+        return _clamp(92.0 - 1.6 * max(ext or 0.0, 0.0) - 2.5 * (bsb or 0), 58.0, 98.0)
+    if stato == "Avvicinamento":
+        return _clamp(86.0 * (1.0 - (dist or 0.0) / WATCH_CAP), 0.0, 86.0)
+    if stato.startswith("LONG"):
+        return _clamp(50.0 - 0.4 * max(ext or 0.0, 0.0), 8.0, 50.0)
+    if stato == "Lontano":
+        return _clamp(20.0 - ((dist or WATCH_CAP) - WATCH_CAP) * 0.8, 0.0, 20.0)
+    return 3.0  # Uscito / altro
+
+
+def _quality_bonus(snaps: dict, primary: str, used_tfs: list[str]) -> float:
+    """Bonus di qualita' (max 12): conferma sui timeframe superiori gia' LONG +
+    marcatore MINIMO recente sul timeframe primario."""
+    bonus = 0.0
+    higher = [t for t in TF_ORDER if t in used_tfs and TF_ORDER.index(t) > TF_ORDER.index(primary)]
+    weight = {0: 5.0, 1: 4.0}
+    for rank, tf in enumerate(higher):
+        s = snaps.get(tf)
+        if s and s["in_pos"]:
+            bonus += weight.get(rank, 3.0)
+    ps = snaps.get(primary)
+    if ps and ps.get("min_recent") is not None and ps["min_recent"] <= MIN_RECENT_BARS:
+        bonus += 4.0
+    return min(bonus, 12.0)
+
+
+def _short_state(snap: dict | None) -> str:
+    if snap is None:
+        return "—"
+    if snap["in_pos"]:
+        return "BUY" if snap["fresh_buy"] else "LONG"
+    bl = snap["buy_level"]
+    if bl:
+        d = (bl - snap["close"]) / snap["close"] * 100.0
+        if d <= WATCH_CAP:
+            return "vicino"
+    return "uscito" if snap["fresh_sell"] else "flat"
 
 
 # ---------------------------------------------------------------------------
@@ -596,10 +677,12 @@ def get_tickers_for_markets(markets: list[str]) -> tuple[list[str], dict[str, st
 # ---------------------------------------------------------------------------
 def run_scan(timeframes=None, weights=None, limit=0, progress_cb=None, markets=None,
              cancel_event=None):
-    """Esegue la scansione sui mercati selezionati e ritorna un DataFrame ordinato.
+    """Esegue la scansione sui mercati selezionati e ritorna un DataFrame ordinato
+    per Score decrescente (migliori candidati all'ingresso in area BUY in cima).
 
-    progress_cb(percent:int, message:str) viene chiamato per aggiornare l'avanzamento 0-100.
-    markets: lista di chiavi MARKETS (default ["sp500"])
+    progress_cb(percent:int, message:str) aggiorna l'avanzamento 0-100.
+    markets: lista di chiavi MARKETS (default ["sp500"]).
+    weights: ignorato (compat. con la vecchia firma); l'ordinamento ora e' per Score.
     cancel_event: threading.Event; se impostato, lancia ScanCancelled quando settato.
     """
     import yfinance as yf
@@ -608,9 +691,9 @@ def run_scan(timeframes=None, weights=None, limit=0, progress_cb=None, markets=N
         if cancel_event and cancel_event.is_set():
             raise ScanCancelled()
 
-    tfs = list(timeframes) if timeframes else ["1d", "1wk", "1mo"]
-    if weights is None:
-        weights = {tf: 1.0 for tf in tfs}
+    tfs = [t for t in (timeframes or ["1d", "1wk", "1mo"]) if t in TF_ORDER] or ["1d"]
+    # Ordina i timeframe dal piu' granulare al piu' ampio (per primary/confluenza).
+    tfs = [t for t in TF_ORDER if t in tfs]
     mkeys = list(markets) if markets else ["sp500"]
 
     def report(pct, msg):
@@ -625,10 +708,7 @@ def run_scan(timeframes=None, weights=None, limit=0, progress_cb=None, markets=N
     n = len(tickers)
     report(5, f"{n} titoli. Timeframe: {', '.join(tfs)}")
 
-    agg: dict[str, dict[str, float]] = {t: {} for t in tickers}
-
-    # Batch size: intraday intervals sono più fragili in download bulk.
-    BATCH_SIZE = {"1h": 50, "60m": 50}
+    snaps: dict[str, dict[str, dict]] = {t: {} for t in tickers}
 
     # 5% -> 97% suddiviso equamente tra i timeframe.
     span = (97 - 5) / max(len(tfs), 1)
@@ -638,43 +718,30 @@ def run_scan(timeframes=None, weights=None, limit=0, progress_cb=None, markets=N
         period = PERIOD_FOR.get(tf, "3y")
         report(base, f"Download dati timeframe {tf} (period={period}) ...")
 
-        batch_size = max(BATCH_SIZE.get(tf, len(tickers)), 1)
-        batches = [tickers[s:s + batch_size] for s in range(0, len(tickers), batch_size)]
         raw_frames: dict[str, pd.DataFrame] = {}
+        try:
+            data = yf.download(tickers, period=period, interval=tf, group_by="ticker",
+                               auto_adjust=True, threads=True, progress=False)
+        except Exception as exc:
+            warnings.warn(f"Download fallito per {tf}: {exc}")
+            data = None
 
-        for batch in batches:
-            check_cancel()
-            try:
-                data = yf.download(batch, period=period, interval=tf, group_by="ticker",
-                                   auto_adjust=True, threads=True, progress=False)
-            except Exception as exc:
-                warnings.warn(f"Download fallito per batch {tf}: {exc}")
-                continue
-
-            if data is None or data.empty:
-                warnings.warn(f"Download {tf} ha restituito DataFrame vuoto per batch {batch[:3]}...")
-                continue
-
-            for t in batch:
+        if data is not None and not data.empty:
+            for t in tickers:
                 try:
                     if isinstance(data.columns, pd.MultiIndex):
-                        # Gestisce sia (Price, Ticker) sia (Ticker, Price)
                         lvl0 = data.columns.get_level_values(0).unique().tolist()
                         lvl1 = data.columns.get_level_values(1).unique().tolist()
                         if t in lvl1:
-                            # struttura (Price, Ticker): swap per ottenere (Ticker, Price)
                             raw_frames[t] = data.xs(t, axis=1, level=1)
                         elif t in lvl0:
                             raw_frames[t] = data[t]
-                        # else: ticker non presente nel batch result
-                    else:
-                        # Un solo ticker restituito come DataFrame piatto
-                        if len(batch) == 1:
-                            raw_frames[batch[0]] = data
+                    elif len(tickers) == 1:
+                        raw_frames[tickers[0]] = data
                 except Exception:
                     pass
 
-        htf_rule = HTF_RULE.get(tf)
+        bar_days = BAR_DAYS.get(tf, 1.0)
         compute_base = base + span * 0.35
         compute_span = span * 0.65
         ok = 0
@@ -685,39 +752,69 @@ def run_scan(timeframes=None, weights=None, limit=0, progress_cb=None, markets=N
             if df is not None:
                 df = df.dropna(how="all")
                 if not df.empty and "Close" in df.columns:
-                    series = aggregated_line(df, htf_rule)
-                    if series is not None and not series.dropna().empty:
-                        agg[t][tf] = float(series.dropna().iloc[-1])
+                    snap = trend_snapshot(df, bar_days)
+                    if snap is not None:
+                        snaps[t][tf] = snap
                         ok += 1
             if n and (j % 25 == 0 or j == n - 1):
                 report(compute_base + compute_span * (j + 1) / n,
                        f"Calcolo {tf}: {j + 1}/{n} titoli")
         report(compute_base + compute_span, f"Timeframe {tf}: calcolati {ok}/{n} titoli")
 
-    report(98, "Combinazione timeframe e ordinamento ...")
+    report(98, "Classificazione e ordinamento ...")
     rows = []
     for t in tickers:
-        vals = agg[t]
-        if not vals:
+        per_tf = snaps[t]
+        if not per_tf:
             continue
-        num = sum(vals[tf] * weights[tf] for tf in vals)
-        den = sum(weights[tf] for tf in vals)
-        combined = num / den
-        row = {"Ticker": t,
-               "Nome": ticker_name.get(t, ""),
-               "Mercato": ticker_market.get(t, ""),
-               "AggLine_combined": round(combined, 2),
-               "Convenienza": round(100.0 - combined, 2),
-               "TF_usati": ",".join(vals.keys())}
+        primary = next((tf for tf in tfs if tf in per_tf), None)
+        if primary is None:
+            continue
+        s = per_tf[primary]
+        stato, dist, guad, trend_pct = _classify(s, primary)
+        base = _base_score(stato, dist, guad, s["bars_since_buy"])
+        bonus = _quality_bonus(per_tf, primary, tfs)
+        raw = _clamp(base + bonus, 0.0, 100.0)
+        score = round(raw, 1)
+
+        confluence = " · ".join(f"{TF_LABEL[tf]}:{_short_state(per_tf.get(tf))}" for tf in tfs)
+        min_flag = bool(s.get("min_recent") is not None and s["min_recent"] <= MIN_RECENT_BARS)
+
+        row = {
+            "Ticker": t,
+            "Nome": ticker_name.get(t, ""),
+            "Mercato": ticker_market.get(t, ""),
+            "Stato": stato,
+            "Score": score,
+            "Dist_BUY": round(dist, 2) if dist is not None else None,
+            "Guadagno": round(guad, 2) if guad is not None else None,
+            "Trend": round(trend_pct, 2) if trend_pct is not None else None,
+            "RSI": round(s["rsi"], 1) if s.get("rsi") is not None else None,
+            "Prezzo": round(s["close"], 2),
+            "Livello_BUY": round(s["buy_level"], 2) if s.get("buy_level") is not None else None,
+            "Livello_STOP": round(s["sell_level"], 2) if s.get("sell_level") is not None else None,
+            "Conferma": confluence,
+            "MIN": min_flag,
+            "TF_primario": TF_LABEL[primary],
+            # Chiavi d'ordinamento (rimosse prima di restituire il DataFrame).
+            "_raw": raw,
+            "_bsb": s["bars_since_buy"] if s["bars_since_buy"] is not None else 10**9,
+            "_dist": dist if dist is not None else 10**9,
+        }
         for tf in tfs:
-            row[f"agg_{tf}"] = round(vals[tf], 2) if tf in vals else None
+            row[f"stato_{tf}"] = _short_state(per_tf.get(tf))
         rows.append(row)
 
     if not rows:
         report(100, "Nessun titolo calcolato (dati insufficienti).")
-        return pd.DataFrame(columns=["Ticker", "AggLine_combined", "Convenienza", "TF_usati"])
+        return pd.DataFrame(columns=["Ticker", "Stato", "Score"])
 
-    result = pd.DataFrame(rows).sort_values("AggLine_combined", ascending=True).reset_index(drop=True)
+    result = pd.DataFrame(rows)
+    # Ordine: Score (non arrotondato) desc; a parita', prima l'ingresso piu'
+    # recente (bsb asc), poi chi e' piu' vicino al livello BUY (dist asc).
+    result = result.sort_values(
+        ["_raw", "_bsb", "_dist"], ascending=[False, True, True]
+    ).drop(columns=["_raw", "_bsb", "_dist"]).reset_index(drop=True)
     result.insert(0, "Rank", range(1, len(result) + 1))
     report(100, f"Completato: {len(result)} titoli in classifica.")
     return result
@@ -727,30 +824,22 @@ def run_scan(timeframes=None, weights=None, limit=0, progress_cb=None, markets=N
 # MAIN (CLI)
 # ---------------------------------------------------------------------------
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Scanner ipervenduto S&P500 (Aggregated Line del Pine)")
+    ap = argparse.ArgumentParser(description="Scanner Trend & RSI Navigator (logica del Pine)")
     ap.add_argument("--timeframes", nargs="+", default=["1d", "1wk", "1mo"],
-                    help="Timeframe yfinance (es. 1d 1wk 1mo 1h). Default: 1d 1wk 1mo")
-    ap.add_argument("--top", type=int, default=10, help="Numero di titoli da mostrare (default 10)")
+                    help="Timeframe yfinance tra 1d 1wk 1mo. Default: 1d 1wk 1mo")
+    ap.add_argument("--top", type=int, default=15, help="Numero di titoli da mostrare (default 15)")
     ap.add_argument("--limit", type=int, default=0, help="Analizza solo i primi N ticker (test rapido)")
+    ap.add_argument("--markets", nargs="+", default=["sp500"],
+                    help=f"Mercati tra: {', '.join(MARKETS)}. Default: sp500")
     ap.add_argument("--csv", type=str, default="", help="Salva la classifica completa in CSV")
-    ap.add_argument("--weights", nargs="+", type=float, default=None,
-                    help="Pesi per combinare i timeframe (stessa lunghezza di --timeframes)")
     args = ap.parse_args()
-
-    tfs = args.timeframes
-    if args.weights:
-        if len(args.weights) != len(tfs):
-            print("ERRORE: --weights deve avere la stessa lunghezza di --timeframes", file=sys.stderr)
-            return 2
-        weights = dict(zip(tfs, args.weights))
-    else:
-        weights = {tf: 1.0 for tf in tfs}
 
     def cli_progress(pct, msg):
         print(f"[{pct:3d}%] {msg}", file=sys.stderr)
 
     try:
-        result = run_scan(tfs, weights, args.limit, progress_cb=cli_progress)
+        result = run_scan(args.timeframes, None, args.limit, progress_cb=cli_progress,
+                          markets=args.markets)
     except Exception as e:
         print(f"ERRORE: {e!r}", file=sys.stderr)
         return 1
@@ -763,14 +852,13 @@ def main() -> int:
         print(f"\nClassifica completa salvata in {args.csv}", file=sys.stderr)
 
     top = result.head(args.top)
-    print(f"\n{'='*70}")
-    print(f"TOP {args.top} S&P500 PIU' IPERVENDUTE (dalla piu' conveniente alla meno)")
-    print(f"Metrica: Aggregated Line del 'Professional Multi-Indicator Oscillator'")
-    print(f"Piu' bassa la AggLine = piu' ipervenduto. Non e' un consiglio finanziario.")
-    print(f"{'='*70}")
-    cols = ["Rank", "Ticker", "AggLine_combined", "Convenienza", "TF_usati"] + \
-           [f"agg_{tf}" for tf in tfs]
-    with pd.option_context("display.max_columns", None, "display.width", 120):
+    print(f"\n{'=' * 78}")
+    print("MIGLIORI CANDIDATI ALL'INGRESSO IN AREA BUY (Trend & RSI Navigator)")
+    print("Score alto = BUY appena scattato o imminente. Non e' un consiglio finanziario.")
+    print(f"{'=' * 78}")
+    cols = ["Rank", "Ticker", "Stato", "Score", "Dist_BUY", "Guadagno", "Trend", "RSI", "Conferma"]
+    cols = [c for c in cols if c in top.columns]
+    with pd.option_context("display.max_columns", None, "display.width", 140):
         print(top[cols].to_string(index=False))
     return 0
 

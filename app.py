@@ -133,9 +133,9 @@ def api_run():
             return jsonify({"ok": False, "error": "Analisi gia' in corso."}), 409
 
     body = request.get_json(silent=True) or {}
-    timeframes = body.get("timeframes") or ["1h", "1d"]
-    allowed_tf = {"1d", "1wk", "1mo", "1h"}
-    timeframes = [t for t in timeframes if t in allowed_tf] or ["1h", "1d"]
+    timeframes = body.get("timeframes") or ["1d", "1wk", "1mo"]
+    allowed_tf = {"1d", "1wk", "1mo"}
+    timeframes = [t for t in timeframes if t in allowed_tf] or ["1d", "1wk", "1mo"]
     weights = {tf: 1.0 for tf in timeframes}
 
     markets = body.get("markets") or ["sp500"]

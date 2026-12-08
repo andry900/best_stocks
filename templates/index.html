@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Stock Scanner — Titoli ipervenduti</title>
+<title>Scanner BUY — Trend & RSI Navigator</title>
 <style>
   :root {
     --bg: #0f1420;
@@ -13,7 +13,7 @@
     --text: #e6ebf5;
     --muted: #9aa7c2;
     --accent: #4f9dff;
-    --good: #35c28e;      /* piu' ipervenduto / conveniente */
+    --good: #35c28e;
     --good-soft: #35c28e33;
     --warn: #e0a34a;
     --danger: #e5615e;
@@ -24,7 +24,7 @@
     margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 64px; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 64px; }
   header h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: .2px; }
   header p.sub { color: var(--muted); margin: 0 0 20px; font-size: 13.5px; }
 
@@ -83,11 +83,18 @@
   .rank { color: var(--muted); width: 46px; }
   .ticker { font-weight: 700; letter-spacing: .3px; }
   .name { color: var(--text); }
-  .conv { display: flex; align-items: center; gap: 10px; min-width: 190px; }
-  .conv .track { flex: 1; height: 8px; background: var(--panel-2); border-radius: 999px; overflow: hidden; }
-  .conv .fill { height: 100%; background: var(--good); border-radius: 999px; }
-  .conv .val { width: 46px; text-align: right; font-variant-numeric: tabular-nums; color: var(--good); font-weight: 600; }
-  .agg { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .score { display: flex; align-items: center; gap: 10px; min-width: 160px; }
+  .score .track { flex: 1; height: 8px; background: var(--panel-2); border-radius: 999px; overflow: hidden; }
+  .score .fill { height: 100%; border-radius: 999px; }
+  .score .val { width: 40px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .pos { color: var(--good); } .neg { color: var(--danger); }
+  .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .b-buy { background: var(--good); color: #08101f; }
+  .b-entrata { background: var(--good-soft); color: var(--good); border: 1px solid var(--good); }
+  .b-vicino { background: #4f9dff22; color: var(--accent); border: 1px solid var(--accent); }
+  .b-long { background: var(--panel-2); color: var(--muted); border: 1px solid var(--line); }
+  .b-off { background: transparent; color: var(--muted); border: 1px dashed var(--line); }
+  .conf { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .tag { font-size: 11px; color: var(--muted); }
   .empty { padding: 40px; text-align: center; color: var(--muted); }
   .disclaimer { margin-top: 22px; font-size: 12px; color: var(--muted); line-height: 1.6; }
@@ -97,8 +104,8 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>Stock Scanner — Titoli più ipervenduti</h1>
-    <p class="sub">Classifica basata sulla <em>Aggregated Line</em> del "Professional Multi-Indicator Oscillator". Valore basso = ipervenduto → punteggio di convenienza alto. Condizione <strong>tecnica</strong>, non valutazione fondamentale. Non è un consiglio finanziario.</p>
+    <h1>Scanner BUY — Trend &amp; RSI Navigator</h1>
+    <p class="sub">Titoli che stanno <strong>entrando in area BUY</strong> secondo il modello di trend del Pine. BUY = il prezzo rientra sopra il trend (+4%) o rompe il massimo delle ultime 55 barre restando sopra il trend. In cima i segnali appena scattati e quelli più vicini/migliori (Score alto). Condizione <strong>tecnica</strong>, non valutazione fondamentale. Non è un consiglio finanziario.</p>
   </header>
 
   <div class="card">
@@ -119,23 +126,26 @@
         </div>
       </div>
       <div class="field">
-        <label>Timeframe</label>
+        <label>Timeframe (il 1° guida la classifica)</label>
         <div class="tf-group" id="tfGroup">
           <label class="chip chip-all"><input type="checkbox" id="tfAll"> <strong>Tutti</strong></label>
-          <label class="chip"><input type="checkbox" value="1h" checked> 1 ora</label>
           <label class="chip"><input type="checkbox" value="1d" checked> 1 giorno</label>
-          <label class="chip"><input type="checkbox" value="1wk"> 1 settimana</label>
-          <label class="chip"><input type="checkbox" value="1mo"> 1 mese</label>
+          <label class="chip"><input type="checkbox" value="1wk" checked> 1 settimana</label>
+          <label class="chip"><input type="checkbox" value="1mo" checked> 1 mese</label>
         </div>
       </div>
       <div class="field">
         <label for="topN">Mostra</label>
         <select id="topN">
-          <option value="10" selected>Top 10</option>
-          <option value="20">Top 20</option>
+          <option value="10">Top 10</option>
+          <option value="20" selected>Top 20</option>
           <option value="50">Top 50</option>
           <option value="0">Tutti</option>
         </select>
+      </div>
+      <div class="field">
+        <label>Filtro</label>
+        <label class="chip"><input type="checkbox" id="onlyCand" checked> Solo candidati</label>
       </div>
       <div class="spacer"></div>
       <button class="btn btn-stop" id="stopBtn" style="display:none">Interrompi</button>
@@ -165,36 +175,39 @@
           <th class="sortable" data-key="Ticker" data-type="str">Ticker</th>
           <th class="sortable" data-key="Nome" data-type="str">Nome</th>
           <th class="sortable" id="thMercato" data-key="Mercato" data-type="str">Mercato</th>
-          <th class="sortable" data-key="Convenienza" data-type="num">Convenienza (0–100)</th>
-          <th class="num sortable" data-key="AggLine_combined" data-type="num">Agg combinata</th>
-          <th class="num sortable" id="th1h" data-key="agg_1h" data-type="num">1h</th>
-          <th class="num sortable" id="th1d" data-key="agg_1d" data-type="num">1d</th>
-          <th class="num sortable" id="th1wk" data-key="agg_1wk" data-type="num">1wk</th>
-          <th class="num sortable" id="th1mo" data-key="agg_1mo" data-type="num">1mo</th>
+          <th class="sortable" data-key="Stato" data-type="str">Stato</th>
+          <th class="sortable" data-key="Score" data-type="num">Score</th>
+          <th class="num sortable" data-key="Dist_BUY" data-type="num">Dist. BUY %</th>
+          <th class="num sortable" data-key="Guadagno" data-type="num">Guadagno %</th>
+          <th class="num sortable" data-key="Trend" data-type="num">Trend %</th>
+          <th class="num sortable" data-key="RSI" data-type="num">RSI</th>
+          <th class="sortable" data-key="Conferma" data-type="str">Conferma TF</th>
         </tr>
       </thead>
-      <tbody id="rows"><tr><td class="empty" colspan="10">Nessun dato ancora. Premi "Avvia analisi".</td></tr></tbody>
+      <tbody id="rows"><tr><td class="empty" colspan="11">Nessun dato ancora. Premi "Avvia analisi".</td></tr></tbody>
     </table>
   </div>
 
   <p class="disclaimer">
-    Metrica: <code>AggLine_combined</code> = media (pesi uguali) della Aggregated Line sui timeframe selezionati; più bassa = più ipervenduto.
-    <code>Convenienza</code> = 100 − AggLine. Dati da Yahoo Finance (<code>auto_adjust</code>), possono differire lievemente dal grafico TradingView.
-    Titoli con storico insufficiente su un timeframe usano solo i timeframe disponibili. Uso informativo/educativo.
+    <strong>Score</strong> (0–100) = vicinanza al trigger BUY + qualità (conferma su timeframe superiori già LONG + marcatore MINIMO recente).
+    <strong>Stato</strong>: <em>BUY ora</em> = scattato all'ultima barra; <em>Entrata Nb fa</em> = posizione aperta di recente; <em>Avvicinamento</em> = flat, sotto al livello BUY entro il 10%; <em>LONG Nb</em> = in posizione da tempo; <em>Lontano</em>/<em>Uscito</em> = non candidati.
+    Modalità <em>Tempo reale</em> (ordini stop). Dati da Yahoo Finance (<code>auto_adjust</code>), possono differire lievemente dal grafico TradingView. Uso informativo/educativo.
   </p>
 </div>
 
 <script>
 const $ = (id) => document.getElementById(id);
-const TF_LABELS = { "1d": "1d", "1wk": "1wk", "1mo": "1mo", "1h": "1h" };
 let pollTimer = null;
-// Filtri dell'ultima analisi completata (per rilevare "stale")
 let committedTfs = [];
 let committedMks = [];
-// Dati correnti in tabella e stato di ordinamento colonne.
-// Default: per Agg combinata ascendente (dal più ipervenduto).
 let currentData = null;
-let sortState = { key: 'AggLine_combined', dir: 'asc' };
+// Default: Score decrescente (migliori candidati in cima).
+let sortState = { key: 'Score', dir: 'desc' };
+
+const CAND = (stato) => {
+  const s = String(stato || '');
+  return s === 'BUY ora' || s.startsWith('Entrata') || s === 'Avvicinamento';
+};
 
 function sortRows(rows, key, dir) {
   const th = document.querySelector('th[data-key="' + key + '"]');
@@ -205,7 +218,7 @@ function sortRows(rows, key, dir) {
     const na = (va === null || va === undefined || va === '');
     const nb = (vb === null || vb === undefined || vb === '');
     if (na && nb) return 0;
-    if (na) return 1;           // valori mancanti sempre in fondo
+    if (na) return 1;
     if (nb) return -1;
     if (type === 'num') return (Number(va) - Number(vb)) * mult;
     return String(va).localeCompare(String(vb), 'it', { sensitivity: 'base' }) * mult;
@@ -228,12 +241,10 @@ function updateSortIndicators() {
 function selectedTimeframes() {
   return [...document.querySelectorAll('#tfGroup input[value]:checked')].map(i => i.value);
 }
-
 function selectedMarkets() {
   return [...document.querySelectorAll('#mkGroup input[value]:checked')].map(i => i.value);
 }
 
-// Sincronizza la checkbox "Tutti" con lo stato dei singoli item del gruppo.
 function syncSelectAll(groupId, allId) {
   const items = [...document.querySelectorAll('#' + groupId + ' input[value]')];
   const checked = items.filter(i => i.checked).length;
@@ -241,8 +252,6 @@ function syncSelectAll(groupId, allId) {
   all.checked = checked === items.length && items.length > 0;
   all.indeterminate = checked > 0 && checked < items.length;
 }
-
-// Applica "Tutti" -> seleziona/deseleziona ogni item del gruppo.
 function applySelectAll(groupId, allId) {
   const on = $(allId).checked;
   document.querySelectorAll('#' + groupId + ' input[value]').forEach(i => { i.checked = on; });
@@ -261,7 +270,7 @@ function setFiltersDisabled(disabled) {
 }
 
 function updateRunBtnState() {
-  if ($('runBtn').disabled) return; // in corso: non toccare
+  if ($('runBtn').disabled) return;
   const tfsMatch = committedTfs.length === 0 || arraysEqual(selectedTimeframes(), committedTfs);
   const mksMatch = committedMks.length === 0 || arraysEqual(selectedMarkets(), committedMks);
   const stale = !(tfsMatch && mksMatch);
@@ -269,78 +278,96 @@ function updateRunBtnState() {
   $('runBtn').textContent = stale ? 'Avvia analisi (filtri cambiati)' : 'Avvia analisi';
 }
 
-function fmt(v) { return (v === null || v === undefined || Number.isNaN(v)) ? "—" : Number(v).toFixed(2); }
+function fmtSigned(v) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return '<span class="tag">—</span>';
+  const n = Number(v);
+  const cls = n >= 0 ? 'pos' : 'neg';
+  return `<span class="${cls}">${n >= 0 ? '+' : ''}${n.toFixed(2)}</span>`;
+}
+function fmtNum(v, d = 0) {
+  return (v === null || v === undefined || Number.isNaN(Number(v))) ? '—' : Number(v).toFixed(d);
+}
+
+function scoreColor(v) {
+  const x = Math.max(0, Math.min(100, Number(v))) / 100;
+  let r, g, b;
+  if (x < 0.5) { const t = x / 0.5; r = 229 + (224 - 229) * t; g = 97 + (163 - 97) * t; b = 94 + (74 - 94) * t; }
+  else { const t = (x - 0.5) / 0.5; r = 224 + (53 - 224) * t; g = 163 + (194 - 163) * t; b = 74 + (142 - 74) * t; }
+  return `rgb(${r|0},${g|0},${b|0})`;
+}
+
+function statoBadge(stato) {
+  const s = String(stato || '');
+  let cls = 'b-off';
+  if (s === 'BUY ora') cls = 'b-buy';
+  else if (s.startsWith('Entrata')) cls = 'b-entrata';
+  else if (s === 'Avvicinamento') cls = 'b-vicino';
+  else if (s.startsWith('LONG')) cls = 'b-long';
+  return `<span class="badge ${cls}">${esc(s)}</span>`;
+}
 
 function renderTable(data) {
   const rows = data.rows || [];
-  const tfs = data.timeframes || [];
   const mks = data.markets || [];
   const topN = parseInt($('topN').value, 10);
-  // Ricerca su Ticker o Nome (case-insensitive), applicata a tutte le righe.
   const q = ($('searchBox').value || '').trim().toLowerCase();
+  const onlyCand = $('onlyCand').checked;
+
   let base = rows;
+  if (onlyCand) base = base.filter(r => CAND(r.Stato));
   if (q) {
-    base = rows.filter(r =>
+    base = base.filter(r =>
       String(r.Ticker || '').toLowerCase().includes(q) ||
       String(r.Nome || '').toLowerCase().includes(q));
   }
+  if (sortState.key) base = sortRows(base, sortState.key, sortState.dir);
   let shown = topN > 0 ? base.slice(0, topN) : base.slice();
-  if (sortState.key) shown = sortRows(shown, sortState.key, sortState.dir);
   const multiMarket = mks.length > 1;
   updateSortIndicators();
 
-  // Colonne TF: mostra solo quelle usate nell'ultima analisi.
-  for (const tf of ["1h","1d","1wk","1mo"]) {
-    const th = $('th' + tf);
-    if (th) th.style.display = tfs.includes(tf) ? "" : "none";
-  }
-
-  // Colonna Mercato: mostra solo se ci sono più mercati.
   const thMercato = $('thMercato');
-  if (thMercato) thMercato.style.display = multiMarket ? "" : "none";
+  if (thMercato) thMercato.style.display = multiMarket ? '' : 'none';
 
-  const mkLabels = mks.map(m => availableMarkets[m]?.label || m).join(", ");
+  const mkLabels = mks.map(m => availableMarkets[m]?.label || m).join(', ');
   $('genTs').textContent = data.generated_at
-    ? `Ultima analisi: ${data.generated_at.replace("T"," ")} · ${data.count} titoli · Mercati: ${mkLabels} · TF: ${tfs.join(", ")}`
-    : "";
+    ? `Ultima analisi: ${data.generated_at.replace('T', ' ')} · ${data.count} titoli · Mercati: ${mkLabels} · TF: ${(data.timeframes || []).join(', ')}`
+    : '';
 
   const tbody = $('rows');
   if (!shown.length) {
-    const msg = q
-      ? `Nessun risultato per "${esc(q)}".`
-      : 'Nessun dato ancora. Premi "Avvia analisi".';
-    tbody.innerHTML = `<tr><td class="empty" colspan="10">${msg}</td></tr>`;
+    const msg = q ? `Nessun risultato per "${esc(q)}".`
+      : (onlyCand ? 'Nessun candidato all\'acquisto. Togli "Solo candidati" per vedere tutti i titoli.' : 'Nessun dato ancora. Premi "Avvia analisi".');
+    tbody.innerHTML = `<tr><td class="empty" colspan="11">${msg}</td></tr>`;
     return;
   }
   tbody.innerHTML = shown.map(r => {
-    const conv = r.Convenienza ?? 0;
-    const cells = ["1h","1d","1wk","1mo"].map(tf =>
-      tfs.includes(tf) ? `<td class="num agg">${fmt(r["agg_"+tf])}</td>` : ""
-    ).join("");
-    const mercatoCell = multiMarket
-      ? `<td class="tag">${esc(r.Mercato) || "—"}</td>`
-      : "";
+    const score = Number(r.Score || 0);
+    const mercatoCell = multiMarket ? `<td class="tag">${esc(r.Mercato) || '—'}</td>` : '';
     return `<tr>
       <td class="rank num">${r.Rank}</td>
       <td class="ticker">${esc(r.Ticker)}</td>
-      <td class="name">${esc(r.Nome) || "—"}</td>
+      <td class="name">${esc(r.Nome) || '—'}</td>
       ${mercatoCell}
+      <td>${statoBadge(r.Stato)}</td>
       <td>
-        <div class="conv">
-          <div class="track"><div class="fill" style="width:${Math.max(0,Math.min(100,conv))}%"></div></div>
-          <div class="val">${fmt(conv)}</div>
+        <div class="score">
+          <div class="track"><div class="fill" style="width:${Math.max(0,Math.min(100,score))}%;background:${scoreColor(score)}"></div></div>
+          <div class="val">${fmtNum(score, 0)}</div>
         </div>
       </td>
-      <td class="num agg">${fmt(r.AggLine_combined)}</td>
-      ${cells}
+      <td class="num">${r.Dist_BUY == null ? '<span class="tag">—</span>' : fmtSigned(r.Dist_BUY)}</td>
+      <td class="num">${r.Guadagno == null ? '<span class="tag">—</span>' : fmtSigned(r.Guadagno)}</td>
+      <td class="num">${fmtSigned(r.Trend)}</td>
+      <td class="num">${fmtNum(r.RSI, 0)}</td>
+      <td class="conf">${esc(r.Conferma) || '—'}</td>
     </tr>`;
-  }).join("");
+  }).join('');
 }
 
 function esc(s) {
-  if (s === null || s === undefined) return "";
+  if (s === null || s === undefined) return '';
   return String(s).replace(/[&<>"']/g, c =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 async function loadResults() {
@@ -396,7 +423,7 @@ async function run() {
     body: JSON.stringify({ timeframes: tfs, markets: mks })
   });
   if (res.status === 409) {
-    // già in corso: aggancia il polling
+    // già in corso
   } else if (!res.ok) {
     const j = await res.json().catch(() => ({}));
     setProgress({ running: false, error: j.error || 'Avvio fallito' });
@@ -410,7 +437,6 @@ async function stop() {
   await fetch('/api/stop', { method: 'POST' });
 }
 
-// Carica mercati disponibili per le label nella metainfo.
 let availableMarkets = {
   sp500:     { label: "S&P 500" },
   nasdaq100: { label: "NASDAQ-100" },
@@ -425,10 +451,10 @@ let availableMarkets = {
 
 $('runBtn').addEventListener('click', run);
 $('stopBtn').addEventListener('click', stop);
-$('topN').addEventListener('change', loadResults);
+$('topN').addEventListener('change', () => { if (currentData) renderTable(currentData); });
+$('onlyCand').addEventListener('change', () => { if (currentData) renderTable(currentData); });
 $('searchBox').addEventListener('input', () => { if (currentData) renderTable(currentData); });
 
-// Ordinamento colonne: click sull'intestazione (toggle asc/desc).
 document.querySelectorAll('th.sortable').forEach(th => {
   th.addEventListener('click', () => {
     const key = th.dataset.key;
@@ -436,17 +462,14 @@ document.querySelectorAll('th.sortable').forEach(th => {
       sortState.dir = sortState.dir === 'asc' ? 'desc' : 'asc';
     } else {
       sortState.key = key;
-      sortState.dir = 'asc';
+      sortState.dir = (th.dataset.type === 'num') ? 'desc' : 'asc';
     }
     if (currentData) renderTable(currentData);
   });
 });
 
-// Checkbox "Tutti": applica a tutti gli item del gruppo.
 $('mkAll').addEventListener('change', () => { applySelectAll('mkGroup', 'mkAll'); updateRunBtnState(); });
 $('tfAll').addEventListener('change', () => { applySelectAll('tfGroup', 'tfAll'); updateRunBtnState(); });
-
-// Item singoli: aggiorna lo stato del "Tutti" e il badge stale.
 document.querySelectorAll('#tfGroup input[value]').forEach(el => {
   el.addEventListener('change', () => { syncSelectAll('tfGroup', 'tfAll'); updateRunBtnState(); });
 });
@@ -454,7 +477,6 @@ document.querySelectorAll('#mkGroup input[value]').forEach(el => {
   el.addEventListener('change', () => { syncSelectAll('mkGroup', 'mkAll'); updateRunBtnState(); });
 });
 
-// Stato iniziale delle checkbox "Tutti".
 syncSelectAll('mkGroup', 'mkAll');
 syncSelectAll('tfGroup', 'tfAll');
 
